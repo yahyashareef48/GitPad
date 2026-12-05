@@ -15,7 +15,7 @@ export default tseslint.config(
     // integration harness. It appears only after `npm run test:integration`
     // has run once, so forgetting it here fails long after the config looked
     // fine.
-    ignores: ['dist/**', 'out/**', 'node_modules/**', '.vscode-test/**'],
+    ignores: ['dist/**', 'out/**', 'node_modules/**', '.vscode-test/**', 'scripts/demo/**'],
   },
 
   js.configs.recommended,
@@ -74,6 +74,32 @@ export default tseslint.config(
               group: ['**/platform/**', '**/ui/**', '**/sync/**'],
               message:
                 'The domain layer must not depend on outer layers. Dependencies point inward only — see plan section 1.1.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  {
+    // The sync engine runs git and merges notes. Like core/, it must stay
+    // testable in plain vitest, so only src/sync/vscode/ may touch the editor.
+    files: ['src/sync/**/*.ts'],
+    ignores: ['src/sync/vscode/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'vscode',
+              message: 'The sync engine must not import vscode. Put editor code in src/sync/vscode/.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['**/ui/**', '**/platform/**', '**/sync/vscode/**'],
+              message: 'The sync engine must not depend on the UI layers.',
             },
           ],
         },

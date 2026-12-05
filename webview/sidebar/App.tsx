@@ -6,6 +6,7 @@ import type {
   HostToSidebar,
   RecentItemDto,
   SidebarToHost,
+  SyncStatusDto,
   TrashItemDto,
   TreeNodeDto,
   VaultState,
@@ -16,6 +17,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { NoteTree } from './NoteTree';
 import { RecentlyOpenedList } from './RecentlyOpenedList';
 import { SearchBox } from './SearchBox';
+import { SyncFooter } from './SyncFooter';
 import { TrashList } from './TrashList';
 import { VaultHeader } from './VaultHeader';
 import { WelcomeView } from './WelcomeView';
@@ -48,6 +50,7 @@ export function App({ bridge }: AppProps) {
   const [backlinks, setBacklinks] = useState<readonly RecentItemDto[]>([]);
   const [trash, setTrash] = useState<readonly TrashItemDto[]>([]);
   const [query, setQuery] = useState('');
+  const [sync, setSync] = useState<SyncStatusDto>({ state: 'off', conflicts: [], changed: false });
 
   /*
    * Filtered locally rather than by asking the host.
@@ -85,6 +88,10 @@ export function App({ bridge }: AppProps) {
 
         case 'trash':
           setTrash(message.items);
+          break;
+
+        case 'sync':
+          setSync(message.status);
           break;
       }
     });
@@ -201,6 +208,14 @@ export function App({ bridge }: AppProps) {
           onEmpty={() => bridge.post({ type: 'emptyTrash' })}
         />
       ) : null}
+
+      <SyncFooter
+        status={sync}
+        onSyncNow={() => bridge.post({ type: 'syncNow' })}
+        onSetup={() => bridge.post({ type: 'syncSetup' })}
+        onReload={() => bridge.post({ type: 'reload' })}
+        onOpen={(id) => bridge.post({ type: 'openDocument', id })}
+      />
 
       {menu === undefined ? null : (
         <ContextMenu

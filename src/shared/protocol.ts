@@ -80,6 +80,10 @@ export type SidebarToHost =
   | { readonly type: 'restoreItem'; readonly id: string }
   | { readonly type: 'purgeItem'; readonly id: string; readonly name: string }
   | { readonly type: 'emptyTrash' }
+  /** Footer controls. Each maps to the command of the same name. */
+  | { readonly type: 'syncNow' }
+  | { readonly type: 'syncSetup' }
+  | { readonly type: 'reload' }
   /**
    * Drag-and-drop result.
    *
@@ -120,7 +124,26 @@ export type HostToSidebar =
    */
   | { readonly type: 'backlinks'; readonly items: readonly RecentItemDto[] }
   /** Contents of `.trash/`, newest deletion first. */
-  | { readonly type: 'trash'; readonly items: readonly TrashItemDto[] };
+  | { readonly type: 'trash'; readonly items: readonly TrashItemDto[] }
+  /** Sync state for the footer bar (plan 3.4). */
+  | { readonly type: 'sync'; readonly status: SyncStatusDto };
+
+/**
+ * What the sidebar footer shows about sync.
+ *
+ * `changed` is true only when the last run actually moved something -- commits
+ * pushed or pulled, or a problem. The footer animates only then: sync runs
+ * every few idle seconds, and a bar that flashes each time is intolerable.
+ */
+export interface SyncStatusDto {
+  readonly state: 'off' | 'unavailable' | 'idle' | 'pending' | 'syncing' | 'offline' | 'paused';
+  readonly lastSyncedAt?: number;
+  /** Plain-language problem or explanation, when there is one. */
+  readonly message?: string;
+  /** Conflict copies currently in the vault. */
+  readonly conflicts: readonly { readonly id: string; readonly name: string }[];
+  readonly changed: boolean;
+}
 
 export interface TrashItemDto {
   readonly id: string;

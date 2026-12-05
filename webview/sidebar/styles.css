@@ -107,6 +107,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  overflow: hidden;
 }
 
 .shell__body {
@@ -416,4 +417,125 @@ body {
   font-size: 0.85em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---- Sync footer (plan 3.4) ---- */
+
+.sync-footer {
+  flex: none;
+  border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-panel-border, transparent));
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sync-footer__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sync-footer__line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sync-footer__line--quiet {
+  opacity: 0.85;
+}
+
+.sync-footer__line--paused {
+  color: var(--vscode-editorWarning-foreground, var(--vscode-foreground));
+}
+
+.sync-footer__line--syncing .codicon {
+  animation: sync-spin 1s linear infinite;
+}
+
+/* Only when something moved: a brief highlight, then quiet again. */
+.sync-footer__line--changed {
+  animation: sync-flash 1.6s ease-out;
+}
+
+@keyframes sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sync-flash {
+  from {
+    color: var(--vscode-foreground);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-footer__line--syncing .codicon,
+  .sync-footer__line--changed {
+    animation: none;
+  }
+}
+
+.sync-footer__link,
+.sync-footer__conflict-toggle,
+.sync-footer__conflict {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--vscode-textLink-foreground);
+}
+
+.sync-footer__link:hover,
+.sync-footer__conflict-toggle:hover,
+.sync-footer__conflict:hover {
+  color: var(--vscode-textLink-activeForeground);
+  text-decoration: underline;
+}
+
+.sync-footer__conflict-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--vscode-editorWarning-foreground, var(--vscode-textLink-foreground));
+}
+
+.sync-footer__conflict {
+  padding-left: 22px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sync-footer__link:focus-visible,
+.sync-footer__conflict-toggle:focus-visible,
+.sync-footer__conflict:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+/* Long conflict lists scroll inside the footer instead of pushing the panel
+   past the bottom of the view. */
+.sync-footer__conflicts {
+  display: flex;
+  flex-direction: column;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.sync-footer__conflict {
+  display: block;
+  width: 100%;
+  flex: none;
 }

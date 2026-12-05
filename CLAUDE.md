@@ -14,8 +14,8 @@ drifted instruction file confidently tells you the wrong thing. Link to the plan
 
 ## Current state
 
-**M0 complete.** Build, ports, boundary enforcement and both test harnesses are in place. The
-sidebar renders a placeholder; no product features exist yet. M1 is next.
+**Phase 1 shipped; Phase 2 (git sync) built on `feat/phase2-sync`.** See docs/PROGRESS.md for
+what is done and what is still open, and docs/PHASE2_PLAN.md for the sync case catalogue.
 
 ```bash
 npm run compile          # esbuild: extension + webview + integration tests
@@ -45,8 +45,8 @@ one place so that a future change touches one folder instead of five.
 - **Inline comments explaining *why*, not *what*.** The plan holds the long reasoning; a comment
   holds the short version at the point it matters — the non-obvious constraint, the reason the naive
   version would be wrong. Don't narrate what the line plainly does.
-- **`sync/` does not exist until Phase 2.** Don't stub it. An absent folder can't be depended on by
-  accident.
+- **`src/sync/` must not import `vscode`** except under `src/sync/vscode/` (lint-enforced), so the
+  engine stays testable against real git in plain vitest. Sync tests live in `test/sync/`.
 
 ## Rules that are easy to break by accident
 

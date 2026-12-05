@@ -21,7 +21,16 @@ export type IconName =
   | 'search'
   | 'close'
   | 'trash'
-  | 'discard';
+  | 'discard'
+  | 'sync'
+  | 'refresh'
+  | 'check'
+  | 'warning'
+  | 'cloud'
+  | 'debug-disconnect'
+  | 'circle-outline'
+  | 'circle-slash'
+  | 'git-merge';
 
 interface IconProps {
   readonly name: IconName;

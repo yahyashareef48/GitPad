@@ -10,7 +10,9 @@ import { defineConfig } from 'vitest/config';
  */
 export default defineConfig({
   test: {
-    include: ['test/unit/**/*.test.ts', 'test/editor/**/*.test.ts'],
+    include: ['test/unit/**/*.test.ts', 'test/editor/**/*.test.ts', 'test/sync/**/*.test.ts'],
+    // Sync tests drive real git in temp folders: slower than pure unit tests.
+    testTimeout: 120_000,
     environment: 'node',
   },
 });

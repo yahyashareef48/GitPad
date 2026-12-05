@@ -41,3 +41,19 @@ describe('GitPad extension', () => {
     );
   });
 });
+
+describe('GitPad sync wiring', () => {
+  it('registers every sync command', async () => {
+    const commands = await vscode.commands.getCommands(true);
+    for (const id of ['gitpad.sync.setup', 'gitpad.sync.now', 'gitpad.sync.turnOff', 'gitpad.sync.disconnect', 'gitpad.sync.menu']) {
+      assert.ok(commands.includes(id), `missing command ${id}`);
+    }
+  });
+
+  // Plan 3.9: sync disabled means zero git and zero network. Off by default,
+  // and only Set Up Sync turns it on -- after a repository is connected.
+  it('ships with sync off', () => {
+    const enabled = vscode.workspace.getConfiguration('gitpad.sync').inspect<boolean>('enabled');
+    assert.equal(enabled?.defaultValue, false);
+  });
+});

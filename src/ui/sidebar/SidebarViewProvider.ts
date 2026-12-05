@@ -11,7 +11,7 @@ import type { VaultLayout } from '../../core/vault/VaultLayout';
 import type { TrashService } from '../../core/vault/TrashService';
 import type { VaultTree } from '../../core/vault/VaultTree';
 import { WIKILINKS_ENABLED } from '../../shared/features';
-import type { HostToSidebar, SidebarToHost } from '../../shared/protocol';
+import type { HostToSidebar, SidebarToHost, SyncStatusDto } from '../../shared/protocol';
 import { PadEditorProvider } from '../editor/PadEditorProvider';
 import type { RecentlyOpened } from '../vault/RecentlyOpened';
 import { findLinkingNotes, offerLinkUpdate } from '../vault/updateLinksOnRename';
@@ -34,6 +34,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
   public static readonly viewType = 'gitpad.sidebar';
 
   private view: vscode.WebviewView | undefined;
+  private syncStatus: SyncStatusDto = { state: 'off', conflicts: [], changed: false };
 
   /** Rebuilt with the tree; undefined until the first scan finishes. */
   private graph: LinkGraph | undefined;
@@ -111,6 +112,15 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     });
   }
 
+  /**
+   * Sync state for the footer. Kept here as well as posted, because a hidden
+   * sidebar is rebuilt on reveal and must be told the current state again.
+   */
+  public showSync(status: SyncStatusDto): void {
+    this.syncStatus = status;
+    this.post({ type: 'sync', status });
+  }
+
   public dispose(): void {
     for (const subscription of this.subscriptions) {
       subscription.dispose();
@@ -126,6 +136,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
         this.postRecent();
         this.postBacklinks();
         void this.postTrash();
+        this.post({ type: 'sync', status: this.syncStatus });
         await this.refreshTree();
         break;
 
@@ -199,6 +210,21 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
 
       case 'openSettings':
         await vscode.commands.executeCommand('gitpad.openSettings');
+        break;
+
+      case 'syncNow':
+        await vscode.commands.executeCommand('gitpad.sync.now');
+        break;
+
+      case 'syncSetup':
+        await vscode.commands.executeCommand('gitpad.sync.setup');
+        break;
+
+      case 'reload':
+        // The escape hatch for "the view looks stale": re-read the disk, and
+        // fetch whatever other devices have pushed.
+        await this.refreshTree();
+        await vscode.commands.executeCommand('gitpad.sync.now');
         break;
     }
   }
