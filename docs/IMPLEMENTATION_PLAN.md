@@ -1014,7 +1014,7 @@ instead of weeks — worth resisting the urge to skip.
 `remark-math`, **React** and **`react-arborist`** (webview sidebar, §2.2), `flexsearch`, `esbuild`,
 `vitest`
 
-**Phase 2** — `node-diff3` (git and `gh` are the user's own installs — ADR 0001)
+**Phase 2** — none: git and the host CLIs are the user's own installs (ADR 0001)
 
 **Phase 3** — `@xyflow/react`, `@dnd-kit/core`, optionally `@automerge/automerge`
 (React already present from Phase 1)

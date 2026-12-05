@@ -28,6 +28,6 @@ the auth flow we've decided not to build.
 
 - **Gained:** zero auth code; every credential setup works; any git host works for *connect*.
 - **Lost:** sync needs git installed (warned, not silent); no sync on vscode.dev; behaviour can vary
-  slightly across git versions (minimum 2.30, tested in the simulator).
-- `isomorphic-git` and `@octokit/rest` are no longer dependencies. `node-diff3` stays.
+  slightly across git versions (minimum 2.38, tested in the simulator).
+- `isomorphic-git`, `@octokit/rest` and `node-diff3` are no longer dependencies — git does the merging.
 - The sync simulator runs against real `git`, so it tests what ships.
