@@ -2,152 +2,261 @@
 
 ## Summary
 
-Turn the shipped local vault into an **opt-in, invisible** Git-synced vault. Three milestones, each
-shippable on its own and each ending in something you can click:
+Turn the shipped local vault into an **opt-in, invisible** Git-synced vault, using **the git and
+`gh` the user already has**. GitPad ships no auth code: no sign-in flow, no tokens, no PAT prompts.
 
 | | Milestone | You can… | Est. lines |
 |---|---|---|---|
-| **M5** | Auth · setup wizard · `GitService` · **Sync now** | sign in with GitHub, create/connect a private repo, press a button and it syncs (fast-forward cases only) | ~1,400 |
-| **M6** | Scheduler · status bar · sidebar footer · offline/backoff | stop pressing the button — it syncs 5 s after you stop typing, and tells you quietly | ~800 |
-| **M7** | `MergeEngine` · conflict copies · Conflicts view · **sync simulator** | edit on two machines at once and never lose a byte → **Phase 2 ships** | ~1,300 |
+| **M5** | Tool detection · setup (create **or** connect repo) · `GitService` · **Sync now** | press a button and it syncs (fast-forward cases); a second machine can clone | ~1,300 |
+| **M6** | Scheduler · status bar · sidebar footer · offline/backoff | stop pressing the button — syncs 5 s after you stop typing | ~800 |
+| **M7** | `MergeEngine` · conflict copies · Conflicts view · **sync simulator** | edit on two machines at once, never lose a byte → **Phase 2 ships** | ~1,300 |
 
-**Total ≈ 3,500 lines** (≈ 55 % tests). M8 (history compaction) stays deferred — see §3.8 of the plan.
+**Total ≈ 3,400 lines** (≈ 55 % tests). M8 (history compaction) stays deferred.
 
-Jump to: [Decisions to make first](#decisions-to-make-first) · [Architecture](#architecture) ·
-[M5](#m5--auth-wizard-gitservice-sync-now) · [M6](#m6--scheduler-and-sync-ui) ·
-[M7](#m7--merge-engine-and-simulator) · [Exit criteria](#exit-criteria) · [Risks](#risks)
+Jump to: [Tooling model](#tooling-model) · [Decisions](#decisions) · [Architecture](#architecture) ·
+[**Case catalogue**](#case-catalogue) · [M5](#m5--detection-setup-gitservice-sync-now) ·
+[M6](#m6--scheduler-and-sync-ui) · [M7](#m7--merge-engine-and-simulator) ·
+[Exit criteria](#exit-criteria)
 
-The design and its reasoning live in [IMPLEMENTATION_PLAN.md §3](IMPLEMENTATION_PLAN.md#3-phase-2--optional-git-sync).
-This file is the **build order**, not a second copy of the design.
+Design reasoning: [IMPLEMENTATION_PLAN.md §3](IMPLEMENTATION_PLAN.md#3-phase-2--optional-git-sync)
+and [ADR 0001](adr/0001-use-system-git-and-gh.md). This file is the **build order** and the
+**exhaustive case list**.
 
 ---
 
-## Decisions to make first
+## Tooling model
 
-Each has a recommendation; none blocks starting M5 except **D1**.
-
-| # | Decision | Recommendation | Why |
+| Tool | Required? | Used for | If missing |
 |---|---|---|---|
-| **D1** | Where does sync code sit relative to the `vscode` boundary? | `src/sync/` split in two: `sync/engine/` (pure, lint-banned from `vscode`, vitest-tested) and `sync/vscode/` (auth, status bar, wiring) | Merge logic is where the bugs will be; it must run in plain vitest like `core/` does |
-| **D2** | How does isomorphic-git reach the disk? | Give it Node's `fs` directly, **not** our `FileSystem` port | isomorphic-git needs `lstat`, `readlink`, etc. Adapting the port is busywork, and sync never runs in the browser host anyway. Note editing still goes through the port |
-| **D3** | Is sync available in **vscode.dev** (web extension host)? | No, not in Phase 2. Sync commands hide when `env.uiKind === Web` | Node `fs` + CORS proxy for git-over-HTTP are both problems there; revisit later |
-| **D4** | Co-author trailer default | Keep default **on**, disclosed in the wizard with the toggle inline (§6 of the plan) | Already argued; just confirming it ships this way |
-| **D5** | Ship M5 to the Marketplace before M7? | **No.** M5/M6 build behind `SYNC_ENABLED` in `shared/features.ts`; flag flips at M7 | A sync with no merge engine can hit "diverged" and has nothing safe to do but stop. Users shouldn't meet that |
+| **`git`** on PATH | **Yes** for any sync | everything: init, commit, fetch, push, clone, plumbing for merges | Warning: *"Sync needs Git installed. Your notes still work locally."* + link to install. Sync UI disabled. |
+| **`gh`** on PATH, logged in | **Only to create a repo** (and to list the user's repos in a picker) | `gh repo create --private`, `gh repo list`, `gh api user` | Warning on the *Create* option only. *Connect existing* still works — user pastes a URL. |
+| Credentials | Whatever git already uses: Git Credential Manager, `gh auth setup-git`, SSH keys, macOS Keychain | push / fetch | First fetch fails with an auth error → warning naming the fix (*"run `gh auth login`"* or *"check your SSH key"*). |
+
+GitPad never reads, stores, or forwards a token. It spawns `git`/`gh` and reads exit codes.
+
+**Privacy check without auth:** an **unauthenticated** `GET https://api.github.com/repos/<owner>/<name>`
+returns **404 for a private repo and 200 for a public one**. 200 ⇒ public ⇒ pause sync. Cached per
+session + re-checked hourly (unauthenticated limit is 60 req/h per IP). Non-GitHub hosts: can't
+verify → one-time warning, user acknowledges.
+
+---
+
+## Decisions
+
+| # | Decision | Choice | Why |
+|---|---|---|---|
+| **D1** | Git engine | **System `git` via child process**, not isomorphic-git. Reverses plan §3.3 — see ADR 0001 | You asked for zero auth code. isomorphic-git can't use the user's credential helper or SSH keys, so it would *force* us to build auth. System git gets every credential setup for free |
+| **D2** | Taming the user's git config | Every call passes `-c core.autocrlf=false -c core.hooksPath=<empty dir> -c commit.gpgsign=false -c core.quotepath=off -c merge.conflictstyle=merge`, and env `GIT_TERMINAL_PROMPT=0`, `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`, `LC_ALL=C` | Keeps the "immune to the user's gitconfig" property isomorphic-git gave us. A hung password prompt would freeze sync forever; these make it fail fast instead |
+| **D3** | Never let git merge | We never run `git merge`/`pull`/`rebase`. Fetch, then read both sides with `git show`/`git merge-base`, decide in `MergeEngine`, write files, commit with two parents via `git commit-tree` | Keeps the original reason for isomorphic-git: no `<<<<<<<` markers ever touch disk |
+| **D4** | Where code sits | `src/sync/engine/` pure (lint-banned from `vscode` and `child_process`), `src/sync/git/` the process adapter, `src/sync/vscode/` UI | Merge logic stays vitest-testable without git installed |
+| **D5** | Ship before M7? | **No.** Behind `SYNC_ENABLED` until M7 | A sync that can hit "diverged" with nothing safe to do shouldn't reach users |
+| **D6** | vscode.dev (web host) | Sync hidden | No child processes there |
+| **D7** | Hosts | `create` = github.com via `gh` (and GHE if `gh` is logged in to it). `connect` = **any** git URL (GitLab, Gitea, self-hosted all work for free) | System git makes other hosts nearly free; only creation and the privacy check are host-specific |
 
 ---
 
 ## Architecture
 
 ```
-src/sync/                         ← new; lazily imported, absent from activation when sync is off
-├─ engine/                        pure — NO vscode (lint-enforced, like core/)
-│  ├─ ports/   GitPort.ts  RemotePort.ts  AuthPort.ts
-│  ├─ SyncEngine.ts               one run: commit → fetch → compare → ff / push / merge (§3.5)
-│  ├─ SyncQueue.ts                single-flight + dirty flag + backoff            (M6)
-│  ├─ SyncLock.ts                 .gitpad/sync.lock, stale-lock takeover
-│  ├─ commitMessage.ts            "Edit X" / "Update N notes" + trailers          (§3.7)
-│  └─ merge/                                                                      (M7)
-│     ├─ MergeEngine.ts           per-file decision table (§3.6)
-│     ├─ lineMerge.ts             node-diff3 wrapper
-│     └─ conflictCopy.ts          "Note (conflict from <device>, <date>).pad"
-├─ git/        IsomorphicGit.ts   implements GitPort over isomorphic-git + node fs
-├─ remote/     GitHubRemote.ts    implements RemotePort over @octokit/rest
-└─ vscode/                        extension-host side
-   ├─ GitHubAuth.ts               vscode.authentication 'github' ['repo']
-   ├─ SyncWizard.ts               create / connect / adopt flows
-   ├─ SyncStatusBar.ts                                                            (M6)
-   ├─ SyncTriggers.ts             edit/fs/focus/timer → SyncQueue                 (M6)
-   └─ activateSync.ts             the single entry point extension.ts lazy-imports
+src/sync/                          ← lazily imported; never loaded when sync is off
+├─ engine/                         pure — no vscode, no child_process (lint-enforced)
+│  ├─ ports/  GitPort.ts  HostPort.ts  ToolProbe.ts
+│  ├─ SyncEngine.ts                one run (§3.5)
+│  ├─ SyncQueue.ts                 single-flight + backoff                (M6)
+│  ├─ SyncLock.ts                  .gitpad/sync.lock
+│  ├─ repoHealth.ts                pre-flight: branch, detached HEAD, in-progress ops, remote URL
+│  ├─ classifyError.ts             git stderr → offline | auth | not-found | rejected | too-large | …
+│  ├─ commitMessage.ts             messages + trailers (§3.7)
+│  └─ merge/                       MergeEngine · lineMerge · conflictCopy  (M7)
+├─ git/     CliGit.ts              implements GitPort by spawning git with D2's flags
+│           CliGh.ts               implements HostPort via gh + unauthenticated visibility check
+│           probeTools.ts          git/gh presence, versions, gh auth status
+└─ vscode/  SyncSetup.ts · SyncStatusBar.ts · SyncTriggers.ts · activateSync.ts
 ```
 
-Rules carried over:
+---
 
-- `extension.ts` does `if (syncEnabled) await import('./sync/vscode/activateSync')` — nothing else
-  touches `sync/`. Sync off = zero git, zero network, zero activation cost (exit criterion 4).
-- `MergeEngine` gets a per-type `merge` hook through `DocumentType` (§1.2) — not a `.pad` special case.
-- `core/` must not import from `sync/`. Add that to the ESLint boundary rule in the same commit that
-  creates the folder.
-- New deps — `isomorphic-git` (MIT), `@octokit/rest` (MIT), `node-diff3` (MIT). Licence re-checked
-  at install time per §5.1.
+## Case catalogue
+
+Every case gets a **behaviour** and a **proof** (`U` = vitest unit, `S` = simulator, `I` =
+integration, `M` = manual). Rule for anything unlisted: **stop syncing, keep every file, say what
+happened in plain words.** Stopping is always safe; guessing is not.
+
+### A. Tooling & credentials
+
+| # | Case | Behaviour | Proof |
+|---|---|---|---|
+| A1 | `git` not installed | Warning + install link; sync commands disabled; local notes unaffected | U, M |
+| A2 | `git` too old (< 2.30) | Same warning, naming the version found | U |
+| A3 | `gh` not installed | *Create repo* shows "needs GitHub CLI" + install link; *Connect* works | U, M |
+| A4 | `gh` installed, not logged in | *Create* offers "Run `gh auth login`" (opens a terminal with it) | U, M |
+| A5 | `gh` logged in to a different account than the repo owner | `gh repo list` shows that account's repos; connecting by URL still works if git's creds can reach it | M |
+| A6 | `gh` token lacks `repo` scope | `gh repo create` fails → message with `gh auth refresh -s repo` | U |
+| A7 | git has no credentials for the host | Fetch fails, `classifyError` → `auth`. State **paused (sign-in needed)**, message suggests `gh auth setup-git` / GCM / SSH | U |
+| A8 | Credential helper wants to prompt (terminal) | `GIT_TERMINAL_PROMPT=0` → fails fast → A7 | U |
+| A9 | SSH key with passphrase, no agent | `BatchMode=yes` → fails fast → A7, message mentions ssh-agent | U |
+| A10 | Unknown SSH host key (first connect) | Fails fast → message: "connect once from a terminal to trust github.com" | U |
+| A11 | Git Credential Manager opens its own browser sign-in | Allowed (that's the user's tool). Run has a 120 s timeout so it can't hang forever | M |
+| A12 | Credentials revoked/expired later | Same as A7, mid-life. Local commits keep accumulating | U, S |
+| A13 | Remote dev (WSL / SSH / Codespaces / Dev Containers) | git runs where the extension host runs; credentials there apply. Codespaces' built-in creds work. Documented, not special-cased | M |
+| A14 | vscode.dev | Sync hidden (D6) | I |
+| A15 | git present but `user.name`/`user.email` unset | Set **repo-local** identity from `gh api user` (noreply email); if no `gh`, ask once and store repo-locally. Never touch global config | U |
+| A16 | Corporate proxy / custom CA | Handled by user's git config (`http.proxy`, `http.sslCAInfo`) — we don't override those | M |
+
+### B. Setup — choosing a repo
+
+| # | Case | Behaviour | Proof |
+|---|---|---|---|
+| B1 | **Create new** — name free | `gh repo create <name> --private`, push vault, done | I (stubbed gh), M |
+| B2 | Create — name already exists on the account | Offer: pick another name, or *connect to it instead* (→ B5–B10 checks) | U |
+| B3 | Create under an org | Picker lists `gh` user + orgs; org may forbid private repos → surface gh's error | M |
+| B4 | Create while offline | Fail with "you're offline", stay local, offer retry | U |
+| B5 | **Connect existing** — repo is **empty** | Push the local vault into it | S |
+| B6 | Connect — repo already a **GitPad vault** (`.gitpad/config.json` present) | Second-device path. See C-section for combining with local notes | S |
+| B7 | Connect — repo has **non-GitPad content** (code, docs) | Refuse by default; explicit consent dialog mirroring §2.1; record `adoptedForeignRepo` | U, M |
+| B8 | Connect — repo is **public** | Refuse; "make it private first" with link to settings. Override only via explicit consent | U |
+| B9 | Connect — 404 / no access | "Repo not found or you don't have access" — git can't distinguish, so say both | U |
+| B10 | Connect — read-only access (can fetch, can't push) | Detect on first push (`403`) → state **paused (read-only)** | U |
+| B11 | Connect — archived repo | Push rejected → paused, "repo is archived" | U |
+| B12 | Connect — no default branch / unusual default (`master`, `notes`) | Use the remote's HEAD branch; empty repo → create `main` | S |
+| B13 | Connect — URL forms: `https://`, `git@`, `owner/name` shorthand, trailing `.git`, browser URL with `/tree/main` | Normalise all; shorthand assumes github.com | U |
+| B14 | Connect — non-GitHub host | Works via git; privacy can't be verified → one-time acknowledgement | U, M |
+| B15 | Connect — repo uses **Git LFS** or **submodules** | Refuse: "unsupported repo shape" (we'd silently mis-sync pointer files) | U |
+| B16 | Connect — repo is huge | Clone with progress + cancel; no blocking modal | M |
+
+### C. Setup — the local vault's starting state
+
+| # | Local vault | Behaviour | Proof |
+|---|---|---|---|
+| C1 | Empty, not git | `git clone` into it (or `init` + push for create) | S |
+| C2 | Has notes, not git | `init`, commit local notes, then: empty remote → push; non-empty remote → **merge unrelated histories** through MergeEngine with an empty base (every same-path pair = "both added" → keep both) | S |
+| C3 | Already a GitPad repo with **no remote** | Add remote, then as C2 | S |
+| C4 | Already a GitPad repo with **the same remote** | Nothing to set up — just enable | U |
+| C5 | Already a GitPad repo with a **different remote** | Ask: switch remote (unsynced commits kept and pushed) or cancel | M |
+| C6 | Foreign repo, consent given in Phase 1 | Re-verify consent now (plan §3.1); still never auto-enabled | U |
+| C7 | Vault folder sits **inside** a parent git repo | Refuse unless the vault itself becomes its own repo root (nested `.git`) — and warn that the parent repo will now see it as untracked unless they ignore it | U, M |
+| C8 | Has notes **and** remote is a different GitPad vault | Same as C2 — two vaults merge; nothing deleted; name clashes become "(from <device>)" copies | S |
+
+### D. Every sync run — happy paths
+
+| # | Case | Behaviour | Proof |
+|---|---|---|---|
+| D1 | Nothing changed anywhere | No commit, no animation, timestamp updates silently | S |
+| D2 | Local changes only | Commit → push | S |
+| D3 | Remote changes only | Fast-forward; reload **clean** open editors | S |
+| D4 | Both changed, different files | Merge commit with two parents → push | S |
+| D5 | Both changed, same file, different paragraphs | Line merge, no copy | S |
+| D6 | Both changed, same paragraph | Keep local, write `Note (conflict from <device>, <date>).pad`, list in Conflicts | S |
+| D7 | Push rejected (someone pushed meanwhile) | Re-fetch, re-merge, retry — max 3, then back off | S |
+
+### E. Every sync run — the file-level cases
+
+| # | Case | Behaviour | Proof |
+|---|---|---|---|
+| E1 | Deleted here, edited there (and vice versa) | Keep the edited version | S |
+| E2 | Deleted both sides | Gone (both agreed) | S |
+| E3 | Same new path added both sides, different content | Keep both, rename one | S |
+| E4 | Renamed here, edited there | Detect rename (`--find-renames`); apply edit at the new path. If undetectable → keep both | S |
+| E5 | Renamed both sides to different names | Keep one file at one name, other name gets a copy — never lose either edit | S |
+| E6 | **Case-only rename** (`note.pad` → `Note.pad`) on Windows/macOS | Two-step rename via temp name; treat case-twins arriving from Linux as E3 | S, M |
+| E7 | Remote filename **invalid on this OS** (`:` `?` trailing dot, reserved `CON`) | Don't check it out raw — write it under a sanitised name, log it, keep git's path intact | U, M |
+| E8 | Path > 260 chars on Windows | Set repo-local `core.longpaths=true` | M |
+| E9 | Frontmatter `updated` differs only | Take the later value, no conflict | U |
+| E10 | `.gitpad-order` both changed | Union + dedupe, never a conflict copy | U |
+| E11 | Trash (`.trash/`) | Syncs as ordinary files — restoring on one device restores everywhere | S |
+| E12 | Non-`.pad` files in the repo (README, images) | Synced as-is, invisible in the tree, never deleted by us | S |
+| E13 | Binary file both-modified | Keep both, no line merge | U |
+| E14 | CRLF from another device | `autocrlf=false` → bytes preserved; markdown pipeline already tolerates CRLF | U |
+| E15 | Empty folders | Git can't store them → add `.gitkeep` on folder creation so folders sync | U |
+| E16 | **Mass deletion arriving** (> 50 % of notes, or > 20 files) | Pause and ask before applying. Legit deletes are rare; a bad device or script is not | S |
+| E17 | File > 100 MB (GitHub hard limit) | Exclude from commit, warn by name, keep it local | U |
+
+### F. Every sync run — the environment fighting back
+
+| # | Case | Behaviour | Proof |
+|---|---|---|---|
+| F1 | Offline / DNS / timeout | State **offline**, commits accumulate, retry on backoff + on window focus | S |
+| F2 | Network dies **mid-push** or **mid-fetch** | Next run re-fetches; git's objects are atomic; nothing lost | S |
+| F3 | VS Code crashes / killed mid-run | Leftover `.git/index.lock` older than 2 min + no live owner → remove; our own `sync.lock` has pid+timestamp takeover | S |
+| F4 | Two VS Code windows, same vault | `sync.lock` serialises; second window waits | U |
+| F5 | User edits a note **during** a sync | Commit snapshots first; edits after the snapshot are the next run's changes. Fast-forward never overwrites a **dirty** editor buffer | S, M |
+| F6 | User ran git by hand: different branch checked out | Pause: "GitPad syncs `<branch>`, you're on `<other>`". Never switch for them | U |
+| F7 | Detached HEAD / mid-rebase / mid-merge / mid-cherry-pick / stash present | Pause with plain explanation. Don't touch it | U |
+| F8 | Conflict markers already in a file (from manual git use) | Treat as ordinary content — never "resolve" them | U |
+| F9 | `.git` corrupt | Pause; offer "re-clone into a fresh folder and copy unsynced notes over" — never delete the broken one | M |
+| F10 | Remote **force-pushed** (unrelated / rewritten history) | Pause: "remote history was rewritten". No auto-reset. The full recovery is M8 | S |
+| F11 | Remote branch deleted | Pause, offer to re-push | S |
+| F12 | Repo **renamed / transferred** | GitHub redirects — works; we update the stored URL from the redirect | M |
+| F13 | Repo **deleted** | Fetch 404 → pause; offer *create new* or *connect other*; local stays intact | U |
+| F14 | Repo flips **public** | Visibility check → pause + warn (plan §3.1) | U |
+| F15 | Branch protection rejects push | Pause, show GitHub's message | U |
+| F16 | Rate limited / GitHub outage (5xx) | Treat as offline with longer backoff | U |
+| F17 | User edited files outside VS Code while closed | Next run commits them like any change | S |
+| F18 | Clock skew between devices | We never order by commit time; frontmatter `updated` uses each device's clock — accepted | — |
+| F19 | User's global hooks (husky, pre-commit), signing, `autocrlf` | Neutralised per call (D2) | U |
+| F20 | Antivirus / OneDrive locks a file on Windows (`EBUSY`) | Retry the run on backoff; never half-apply | M |
+| F21 | Vault itself inside OneDrive/Dropbox | Warn once at setup — two sync systems on one folder corrupt `.git` | M |
+
+### G. Lifecycle
+
+| # | Case | Behaviour | Proof |
+|---|---|---|---|
+| G1 | Turn sync **off** | Stop the scheduler; keep `.git` and remote; nothing deleted | I |
+| G2 | Turn back on | Normal run catches up | S |
+| G3 | Disconnect repo | Remove remote config only; local history stays | U |
+| G4 | Switch to another repo | = C5 | M |
+| G5 | Change vault folder while sync on | Sync follows the vault; new folder goes through setup checks | M |
+| G6 | Uninstall GitPad | Nothing to clean — it's a normal git repo the user can keep using | — |
+| G7 | Device id | Random id in device-local, gitignored `.gitpad/device.json`; used only for conflict-copy names + trailer | U |
+| G8 | `.gitignore` | GitPad writes `.gitpad/sync.lock`, `.gitpad/device.json`, `.gitpad/cache/` on setup; never removes user lines | U |
 
 ---
 
-## M5 — Auth, wizard, GitService, Sync now
+## M5 — Detection, setup, GitService, Sync now
 
-Goal: a user can go from a local vault to a private GitHub repo, and a second machine can clone it.
-
-| Step | Work | Proof |
+| Step | Work | Covers |
 |---|---|---|
-| 5.1 | Create `sync/` skeleton, ports, ESLint boundary for `sync/engine/`, `SYNC_ENABLED` flag, lazy import | lint fails on a deliberate `vscode` import in `engine/` |
-| 5.2 | `IsomorphicGit` adapter: init, status, add/remove all, commit, fetch, push, fast-forward, resolve refs, `isDescendent` | vitest against a temp dir + local bare repo (no network) |
-| 5.3 | `GitHubAuth` + `GitHubRemote`: session, create private repo, `checkVisibility`, credential callback for isomorphic-git | integration test with a stubbed Octokit; one manual run against real GitHub |
-| 5.4 | `SyncEngine.run()` **without merge**: commit → fetch → equal / push / fast-forward; `diverged` returns a `needs-merge` result and stops cleanly | vitest: all four branches over two clones of a bare repo |
-| 5.5 | `SyncLock` in `.gitpad/` with stale-lock takeover (pid + timestamp) | vitest: two engines, one waits |
-| 5.6 | Privacy gate: every run checks the remote is still private; public → **pause + warn** | vitest with fake RemotePort |
-| 5.7 | Wizard — **Create new repo** (seed from vault) · **Connect existing** (clone into empty folder; non-empty → explicit warning) · **Adopt local `.git`** (reuse §2.1 `detectVaultCandidate`, re-verified now) · attribution disclosure | manual walkthrough of all three on a scratch account |
-| 5.8 | `GitPad: Sync now` command + `GitPad: Enable Sync` / `Disable Sync`; reload open editors after fast-forward | integration: command registered; manual two-machine fast-forward |
-| 5.9 | Settings page **Sync** section: account, repo, sign out, attribution toggle — reading/writing VS Code config only (§5.4) | manual |
-| 5.10 | `.gitignore` the device-local files (`.gitpad/sync.lock`, device id) | vitest: they never appear in a commit |
-
-**Watch for:** `.gitpad/config.json` *is* synced; the device id and lock are *not*. Get this split
-right in 5.10 or two machines will fight over one lock file.
-
----
+| 5.1 | `sync/` skeleton, ports, lint boundary, `SYNC_ENABLED`, lazy import | — |
+| 5.2 | `probeTools` + `classifyError` (table of real stderr strings from git/gh) | A1–A12, F1, F13–F16 |
+| 5.3 | `CliGit` with D2 flags, timeouts, cancellation | A8–A11, F19 |
+| 5.4 | `CliGh` + unauthenticated visibility check + URL normaliser | B1–B4, B8, B13, B14, F14 |
+| 5.5 | `repoHealth` pre-flight | F6–F9, B15, C7 |
+| 5.6 | `SyncEngine.run()` without merge; diverged → stop as `needs-merge` | D1–D3, D7, F2, F10, F11 |
+| 5.7 | `SyncLock` + stale lock cleanup | F3, F4 |
+| 5.8 | Setup flow: **Create** or **Connect** (picker from `gh repo list` if available, else URL box) + all B/C checks + attribution disclosure | B, C, A15, F21, G8 |
+| 5.9 | Commands: Enable/Disable Sync, Sync now, Disconnect; settings page Sync section | G1–G4 |
 
 ## M6 — Scheduler and sync UI
 
-Goal: nobody presses Sync now except when they want to.
-
-| Step | Work | Proof |
+| Step | Work | Covers |
 |---|---|---|
-| 6.1 | `SyncQueue`: single-flight, dirty-flag coalescing, exponential backoff 5 s → 5 min | vitest with the fake `Clock` — no real timers |
-| 6.2 | `SyncTriggers`: debounced (`gitpad.sync.idleDelayMs`, 5 s) on save + vault fs change; focus/blur; poll (`pollIntervalMs`, 5 min); activation | vitest for debounce reset; integration for wiring |
-| 6.3 | Offline as a state: network errors → `offline`, commits keep accumulating, no backoff spam in the log | vitest: fetch throws `ENOTFOUND` → state `offline`, local commit exists |
-| 6.4 | Status bar: `idle · pending · syncing · offline · conflict · paused`, click → quick-pick menu | integration + manual |
-| 6.5 | Sidebar footer: state line, `⟳ Sync now`, `↻ Reload`, conflict click-through. **Animate only on real change** | manual: leave idle 1 min, footer must not flash |
-| 6.6 | `gitpad.sync.auto` / `.enabled` / `.idleDelayMs` / `.pollIntervalMs` / `.onStartup` / `.attribution` in the manifest + settings page | manual: change in either UI shows in the other |
-
----
+| 6.1 | `SyncQueue` single-flight + backoff (fake Clock) | D7, F1, F16 |
+| 6.2 | Triggers: save/fs change debounce, focus, poll, startup | F17 |
+| 6.3 | Status bar states incl. **paused (reason)** | A7, F6–F15 |
+| 6.4 | Sidebar footer — animate only on real change | D1 |
+| 6.5 | Settings keys in manifest + settings page | — |
 
 ## M7 — Merge engine and simulator
 
-Goal: the `needs-merge` stop from 5.4 becomes a silent, lossless merge. **Build the simulator first.**
-
-| Step | Work | Proof |
+| Step | Work | Covers |
 |---|---|---|
-| 7.1 | **Sync simulator** (`test/sim/`): bare repo + N vault dirs in temp, scripted edit/sync interleavings, asserts convergence **and** a content-conservation check (every line ever written is in some file) | runs red against M5's engine on a diverged case — that's the point |
-| 7.2 | `MergeEngine` decision table from §3.6, one pure function per row | vitest table-driven, one case per row |
-| 7.3 | `lineMerge` via `node-diff3`; overlap → `conflictCopy` with the `GitPad-Device` trailer naming | vitest + round-trip fixtures |
-| 7.4 | Frontmatter-aware: merge `updated` by taking the max, never conflict on it alone | vitest: two edits to different paragraphs never produce a copy |
-| 7.5 | `.gitpad-order` merge — advisory file, union and dedupe rather than conflict (§2.7) | vitest |
-| 7.6 | Wire into `SyncEngine`: diverged → merge → commit → push; push rejected → retry from fetch, max 3 | simulator goes green |
-| 7.7 | **Conflicts** section in the sidebar tree, listing conflict copies until deleted/renamed | manual |
-| 7.8 | Merge log to the output channel — "what happened to my note" always answerable | manual |
-| 7.9 | Randomised simulator run (seeded, ~500 interleavings incl. kill-mid-sync) in CI | green, seed printed on failure |
-| 7.10 | Flip `SYNC_ENABLED`, update README (attribution line), PROGRESS, bump to 0.2.0 | `test:integration` + two real machines |
+| 7.1 | **Simulator first**: bare repo + N vaults, scripted + seeded-random interleavings, kill points, content-conservation assertion. Runs against real `git` | everything marked S |
+| 7.2 | `MergeEngine` decision table, one pure function per row | D4–D6, E1–E5, E13 |
+| 7.3 | Unrelated-history merge (empty base) | C2, C3, C8 |
+| 7.4 | Frontmatter + `.gitpad-order` + `.gitkeep` special cases via `DocumentType` merge hooks | E9, E10, E15 |
+| 7.5 | OS hazards: case-only rename, invalid names, long paths | E6–E8 |
+| 7.6 | Mass-deletion guard + 100 MB guard | E16, E17 |
+| 7.7 | Conflicts section in the tree; merge log in output channel | D6 |
+| 7.8 | Flip `SYNC_ENABLED`, README, PROGRESS, 0.2.0 | — |
 
 ---
 
 ## Exit criteria
 
-Straight from §3.9 — each mapped to the thing that proves it:
-
-| Criterion | Proven by |
+| Criterion (plan §3.9) | Proven by |
 |---|---|
-| Two machines editing the same vault converge without intervention | simulator 7.1/7.9 + manual two-machine run |
-| Killing the network mid-sync and restoring it loses nothing | simulator kill-points + 6.3 |
-| Same paragraph edited on two machines → two files, not one mangled one | 7.3 fixtures + simulator |
-| Sync disabled = zero network, zero git, zero activation cost | integration test asserting `sync/` module never loaded; activation time measured |
-
----
-
-## Risks
-
-| Risk | Mitigation |
-|---|---|
-| isomorphic-git edge cases on Windows paths / CRLF | `core.autocrlf` irrelevant (isomorphic-git ignores user config); add a CRLF note to the simulator corpus |
-| An open, unsaved editor during a fast-forward | Reload only clean editors; dirty ones keep their buffer and the next save becomes a normal local change that merges |
-| Two VS Code windows on one vault | `SyncLock` (5.5) |
-| GitHub rate limits from 5-minute polling | Fetch is plain git, not the REST API; Octokit is only used for create + visibility (visibility check cached per session) |
-| Merge engine loses content | Content-conservation assertion in the simulator is the gate, not code review |
-| `.vsix` size jump | isomorphic-git + Octokit load lazily; measure after M5 and record in PROGRESS |
+| Two machines converge without intervention | Simulator + real two-machine run |
+| Killing the network mid-sync loses nothing | Simulator kill points (F2, F3) |
+| Same paragraph on two machines → two files | D6 fixtures + simulator |
+| Sync disabled = zero network, zero git, zero activation cost | Integration test: `sync/` never loaded, no child process spawned |
+| **New:** every case above has its proof, or is listed in PROGRESS as knowingly unproven | Checklist in PROGRESS |

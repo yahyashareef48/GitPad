@@ -645,27 +645,19 @@ Setup offers:
 Privacy is enforced, not requested: repo creation always sets `private: true`, and every sync
 verifies the remote is still private. If it flipped to public, sync **pauses** and warns.
 
-### 3.2 Auth & remote providers
-`vscode.authentication.getSession('github', ['repo'], …)` — VS Code's built-in provider. No PAT
-prompts, no tokens stored by us, works with the user's existing sign-in. Fall back to
-`SecretStorage` for a manual PAT only where the built-in provider is unavailable.
+### 3.2 Auth — none of our own
+**Superseded 2026-12-05 by [ADR 0001](adr/0001-use-system-git-and-gh.md).** GitPad ships no auth
+code. Sync uses the credentials the user's git already has (Git Credential Manager,
+`gh auth setup-git`, SSH keys). `gh` is needed only to create a repo; without it the user connects
+an existing repo by URL. No git at all → a warning, and notes stay local. Full case list in
+[PHASE2_PLAN.md](PHASE2_PLAN.md#case-catalogue).
 
-`AuthService` and `RemoteProvider` are interfaces from day one. GitHub ships first;
-**GitLab, Gitea, and plain SSH/HTTPS remotes** slot in as additional `RemoteProvider`
-implementations without touching `SyncEngine`. Provider-specific logic is limited to: create repo,
-check visibility, resolve credentials. Everything else is plain git.
-
-### 3.3 Git implementation — `isomorphic-git` + `@octokit/rest`
-
-Pure JS, no dependency on the user's git installation (frequently missing or misconfigured), works
-identically across Windows/macOS/Linux and in remote extension hosts, and immune to surprises from
-the user's global gitconfig, hooks, commit signing, or `core.autocrlf`.
-
-The decisive reason is conflict handling: `git merge` writes `<<<<<<<` markers into files and
-stops. In a live-rendering editor that's catastrophic. isomorphic-git exposes plumbing
-(`readBlob`, `walk`, `writeTree`) so we read both sides and decide *before* anything touches disk.
-
-Its throughput ceiling is irrelevant at notes-vault scale.
+### 3.3 Git implementation — system `git`, merges decided by us
+**Superseded 2026-12-05 by [ADR 0001](adr/0001-use-system-git-and-gh.md).** Originally
+isomorphic-git; dropped because it cannot use credential helpers or SSH, which would force us to
+build auth. We spawn system `git` with the user's config neutralised per call, and **never** run
+`git merge`/`pull`/`rebase`: both sides are read with plumbing and `MergeEngine` decides before
+anything touches disk — the original reason for isomorphic-git still holds.
 
 ### 3.4 Sync scheduler — "5 s after idle"
 
@@ -1002,7 +994,7 @@ it explicitly in the one-time sync setup wizard with the toggle right there
 | **M2** | Custom editor with plain-text editing — proves the editor plumbing separately from the sidebar |
 | **M3** | Crepe editor, markdown pipeline, block audit, VS Code theming, round-trip corpus, images, wikilinks |
 | **M4** | Trash, search + link index + backlinks, `.md` import/export, settings page → **Phase 1 ships** |
-| **M5** | Auth, repo create/clone wizard, GitService, manual "Sync now" |
+| **M5** | Tool detection (git/gh), repo create-or-connect, GitService, manual "Sync now" |
 | **M6** | Scheduler, status bar, offline/backoff |
 | **M7** | MergeEngine, conflict policy, sync simulator → **Phase 2 ships** |
 | **M8** | History compaction + the re-clone recovery path (lower priority now — see §3.8) |
@@ -1022,7 +1014,7 @@ instead of weeks — worth resisting the urge to skip.
 `remark-math`, **React** and **`react-arborist`** (webview sidebar, §2.2), `flexsearch`, `esbuild`,
 `vitest`
 
-**Phase 2** — `isomorphic-git`, `@octokit/rest`, `node-diff3`
+**Phase 2** — `node-diff3` (git and `gh` are the user's own installs — ADR 0001)
 
 **Phase 3** — `@xyflow/react`, `@dnd-kit/core`, optionally `@automerge/automerge`
 (React already present from Phase 1)
