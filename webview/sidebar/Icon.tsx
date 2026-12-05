@@ -27,7 +27,7 @@ export type IconName =
   | 'check'
   | 'warning'
   | 'cloud'
-  | 'cloud-offline'
+  | 'debug-disconnect'
   | 'circle-outline'
   | 'circle-slash'
   | 'git-merge';

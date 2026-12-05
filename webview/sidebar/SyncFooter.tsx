@@ -97,9 +97,9 @@ function describe(status: SyncStatusDto, now: number): { icon: IconName; text: s
     case 'syncing':
       return { icon: 'sync', text: 'Syncing…' };
     case 'pending':
-      return { icon: 'circle-outline', text: status.message ?? 'Changes will sync shortly' };
+      return { icon: 'circle-outline', text: 'Changes will sync shortly' };
     case 'offline':
-      return { icon: 'cloud-offline', text: 'Offline. Changes are saved and will sync later.' };
+      return { icon: 'debug-disconnect', text: 'Offline. Changes are saved and will sync later.' };
     case 'paused':
       return { icon: 'warning', text: status.message ?? 'Sync paused' };
     default:

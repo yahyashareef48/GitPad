@@ -138,6 +138,10 @@ export class SyncFeature implements vscode.Disposable {
     // A different vault was opened: its sync is a different repository.
     this.stop();
     const connected = (await new Git(root).run(['remote', 'get-url', REMOTE], { allowFailure: true }).catch(() => undefined))?.code === 0;
+    // Setup may have started this vault's controller while we awaited git.
+    if (this.controller !== undefined && this.controllerRoot === root) {
+      return;
+    }
     if (!connected) {
       // Enabled globally, but this vault was never connected.
       this.onStatus({ ...OFF, message: 'This vault is not connected to a repository yet.' });
@@ -147,6 +151,9 @@ export class SyncFeature implements vscode.Disposable {
   }
 
   private begin(root: string, options = {}): void {
+    // Exactly one controller, ever: two would race each other for the sync
+    // lock and both report status.
+    this.controller?.dispose();
     this.controllerRoot = root;
     this.controller = new SyncController(root, this.logger, this.onStatus);
     this.controller.start(options);

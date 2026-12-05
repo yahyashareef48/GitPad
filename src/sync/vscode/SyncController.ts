@@ -45,7 +45,11 @@ export class SyncController implements vscode.Disposable {
     this.queue = new SyncQueue(
       () => this.runOnce(),
       (event) => {
-        if (event.type === 'pending') this.update({ state: 'pending', changed: false });
+        // Offline and paused outrank "pending": a new edit doesn't make the
+        // network come back, so the footer keeps saying why sync is waiting.
+        if (event.type === 'pending' && this.status.state !== 'offline' && this.status.state !== 'paused') {
+          this.update({ state: 'pending', changed: false });
+        }
         if (event.type === 'started') this.update({ state: 'syncing', changed: false });
         if (event.type === 'finished') void this.finished(event.result);
       },
@@ -225,13 +229,14 @@ export class SyncController implements vscode.Disposable {
 
   private async announceConflicts(copies: readonly string[]): Promise<void> {
     const first = copies[0]!;
+    const original = path.basename(first).replace(/ \(conflict from [^)]*\)( \d+)?(?=\.[^.]+$)/, '').replace(/\.pad$/, '');
     const choice = await vscode.window.showInformationMessage(
       copies.length === 1
-        ? `"${path.basename(first)}" was edited on two devices at once. GitPad kept both versions side by side.`
+        ? `"${original}" was edited on two devices at once. GitPad kept both versions side by side, so nothing was lost.`
         : `${copies.length} notes were edited on two devices at once. GitPad kept both versions of each.`,
-      'Open',
+      'Open Other Version',
     );
-    if (choice === 'Open') {
+    if (choice === 'Open Other Version') {
       await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(path.join(this.root, first)));
     }
   }
@@ -257,7 +262,7 @@ export class SyncController implements vscode.Disposable {
     const icon =
       conflicts.length > 0 && state === 'idle'
         ? '$(git-merge)'
-        : { off: '$(circle-slash)', unavailable: '$(circle-slash)', idle: '$(check)', pending: '$(circle-outline)', syncing: '$(sync~spin)', offline: '$(cloud-offline)', paused: '$(warning)' }[state];
+        : { off: '$(circle-slash)', unavailable: '$(circle-slash)', idle: '$(check)', pending: '$(circle-outline)', syncing: '$(sync~spin)', offline: '$(debug-disconnect)', paused: '$(warning)' }[state];
 
     this.statusBar.text = conflicts.length > 0 ? `${icon} GitPad ${conflicts.length}` : `${icon} GitPad`;
     this.statusBar.tooltip =

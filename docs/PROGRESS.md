@@ -23,9 +23,9 @@ we did, and where the two diverged.
 | **M2** | Custom editor with plain-text editing — proves the editor plumbing | **Done** |
 | **M3** | Crepe editor, markdown pipeline, block audit, VS Code theming, round-trip corpus | **Done** — wikilinks moved to M4 |
 | **M4** | Trash, full-text search, wikilinks + backlinks, settings page → **Phase 1 ships** | **Done** — wikilinks built but **disabled**; `.md` import/export dropped |
-| **M5** | Auth, repo create/clone wizard, GitService, manual "Sync now" | Not started |
-| **M6** | Scheduler, status bar, sync footer, offline/backoff | Not started |
-| **M7** | MergeEngine, conflict policy, sync simulator → **Phase 2 ships** | Not started |
+| **M5** | Tool detection, repo create-or-connect, GitService, manual "Sync now" | **Done** — no auth code (ADR 0001) |
+| **M6** | Scheduler, status bar, sync footer, offline/backoff | **Done** |
+| **M7** | MergeEngine, conflict policy, sync simulator → **Phase 2 ships** | **Built** — see open items in the log |
 | **M8** | History compaction + re-clone recovery path | Not started |
 | **M9** | Board type + structured merge | Not started |
 | **M10** | Flowchart type, cross-type links → **Phase 3 ships** | Not started |
@@ -58,6 +58,64 @@ as they're answered.
 ---
 
 ## Log
+
+### 2026-12-05 — M5–M7: git sync, built and recorded end to end
+**Commits:** `a1bab48`, `bcc3001`, and the commit carrying this entry. Branch `feat/phase2-sync`.
+**Milestones:** M5, M6, M7
+
+- **No auth code at all** ([ADR 0001](adr/0001-use-system-git-and-gh.md)). Sync uses the user's
+  `git` and whatever credentials it already has; `gh` / `glab` / `tea` only create repositories.
+  Missing git, a missing or signed-out CLI, and vscode.dev each get a plain warning with one next
+  step.
+- **Git merges; GitPad never lets it touch the working tree.** `merge-tree --write-tree` merges in
+  memory. A file git can't merge keeps ours at its path and theirs as
+  `Note (conflict from <device>, <date>).pad`. Notes' `updated:` stamps, `.gitpad-order` and
+  `.gitignore` have rules so they never produce copies.
+- **Safety stops** — mass deletion from another device, rewritten remote history, a half-finished
+  manual git operation, wrong branch, detached HEAD, public repository (hourly anonymous check).
+  Each pauses with an explanation; none guesses.
+- **Scheduler** — debounced on file changes (5 s), window focus, 5-minute poll; single-flight with
+  coalescing; exponential backoff for transient problems; pause for problems only the user can fix.
+- **UI** — Set Up Sync wizard, status bar item with a menu, sidebar footer (state line, Sync now,
+  Reload, conflict list) that animates only when something changed.
+
+**Proof.**
+- `test/sync/engine.test.ts`: 16 catalogue cases against real git (D1–D7, E1, E3, E9, E10, E16,
+  F2, F5–F7, F10, C2/C8).
+- `test/sync/simulator.test.ts`: four seeded runs of three devices, 40 random steps each,
+  asserting convergence and that **no written line is ever lost**.
+- `test/sync/pure.test.ts`: error classification, URL parsing, privacy check, queue timing, lock.
+- `scripts/demo/`: a recorded run in real VS Code against real GitHub, covering setup, auto-sync,
+  a second device, a same-line conflict, offline then reconnect, and no git installed.
+
+**Bugs worth remembering.**
+1. *The simulator "lost" lines, and it was the test.* Its create-a-note step overwrote existing
+   files, a genuine deletion that conservation can't tell from a lost merge. Worth knowing the next
+   time it fails: check the step before the engine.
+2. *Setting up sync started two sync loops.* The settings-change listener and the setup command
+   both created a controller across an `await`. They then fought over the sync lock, and one
+   reported "another window is syncing". Only the recorded demo caught it.
+3. *Every save collides on `updated:`.* Without the alignment rule, two devices editing different
+   paragraphs of one note would always produce a conflict copy.
+
+**Deviations:**
+1. System `git` instead of isomorphic-git, no `@octokit/rest`, no `node-diff3` (ADR 0001).
+2. Sync code is in `src/sync/` (Node-only, lint-banned from `vscode`) plus `src/sync/vscode/`.
+   It's imported eagerly. With no third-party dependencies there's nothing worth deferring. Sync
+   still starts no process while it's off.
+3. Sync lock lives in `.git/`, not `.gitpad/`, so it can never be committed or synced.
+4. The branch GitPad syncs is stored in repo-local git config (`gitpad.branch`), not VS Code state.
+
+**Still open:**
+- Co-author attribution trailer (plan 3.7) is **not** implemented. Needs the address to use.
+- Settings page has no Sync section yet; sync settings live in VS Code's settings UI.
+- Case-only renames, invalid-on-Windows names and long paths (E6–E8) are handled by git defaults
+  plus `core.longpaths`, but have no dedicated tests.
+- `glab` and `tea` creation paths are written but untested (only `gh` is installed here).
+- Two-real-machine run still to do by hand.
+
+**Tests:** 153 unit + 58 sync, 39 integration.
+
 
 ### 2026-08-02 — M4 complete: Phase 1 ships
 **Commits:** `5bd1a0d`, `0df74a4`, `68596b9`, `ccd66d7`, `48bbda2`, `7c6ff77`, `8fb2317`, `e840fcb`, `3e7cb65`, `de94251`, `4c364c9`, `d742c38`
