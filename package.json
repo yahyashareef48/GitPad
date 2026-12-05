@@ -97,6 +97,33 @@
         "command": "gitpad.openSettings",
         "title": "Settings",
         "category": "GitPad"
+      },
+      {
+        "command": "gitpad.sync.setup",
+        "title": "Set Up Sync",
+        "category": "GitPad",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "gitpad.sync.now",
+        "title": "Sync Now",
+        "category": "GitPad",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "gitpad.sync.turnOff",
+        "title": "Turn Off Sync",
+        "category": "GitPad"
+      },
+      {
+        "command": "gitpad.sync.disconnect",
+        "title": "Disconnect Sync Repository",
+        "category": "GitPad"
+      },
+      {
+        "command": "gitpad.sync.menu",
+        "title": "Sync Menu",
+        "category": "GitPad"
       }
     ],
     "keybindings": [
@@ -145,6 +172,28 @@
           "default": 5,
           "minimum": 0,
           "markdownDescription": "How many notes to list under **Recently opened**. Set to `0` to hide the section. This list is stored per machine and is never synced."
+        },
+        "gitpad.sync.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Sync the vault with a git repository. Turn it on with **GitPad: Set Up Sync**, which connects the repository first. Uses your installed Git and its existing sign-in; GitPad stores no credentials."
+        },
+        "gitpad.sync.auto": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Sync automatically a few seconds after you stop typing. When off, notes are still committed locally and sync only when you choose **Sync Now**."
+        },
+        "gitpad.sync.idleDelayMs": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 1000,
+          "markdownDescription": "How long to wait after the last change before syncing, in milliseconds."
+        },
+        "gitpad.sync.pollIntervalMs": {
+          "type": "number",
+          "default": 300000,
+          "minimum": 30000,
+          "markdownDescription": "How often to check for changes from other devices while idle, in milliseconds."
         }
       }
     }

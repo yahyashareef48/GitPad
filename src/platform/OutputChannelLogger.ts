@@ -32,6 +32,11 @@ export class OutputChannelLogger implements Logger, vscode.Disposable {
     this.write('error', message, error === undefined ? [] : [formatError(error)]);
   }
 
+  /** Reveals the log -- the answer to "what happened to my note". */
+  public show(): void {
+    this.channel.show(true);
+  }
+
   public dispose(): void {
     this.channel.dispose();
   }

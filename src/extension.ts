@@ -10,6 +10,7 @@ import { TrashService } from './core/vault/TrashService';
 import { VaultService } from './core/vault/VaultService';
 import { VaultTree } from './core/vault/VaultTree';
 import { OutputChannelLogger } from './platform/OutputChannelLogger';
+import { SyncFeature } from './sync/vscode/SyncFeature';
 import { SystemClock } from './platform/SystemClock';
 import { VsCodeFileSystem } from './platform/VsCodeFileSystem';
 import { AutoSave } from './ui/editor/AutoSave';
@@ -80,6 +81,36 @@ export function activate(context: vscode.ExtensionContext): void {
     vault,
     renamer,
     logger,
+  );
+
+  /*
+   * Sync starts on first need: at startup only if it is switched on, otherwise
+   * when a sync command runs. A user who never syncs never starts it, so no
+   * git process ever runs for them (plan 3.9). The module itself is bundled
+   * and imported eagerly -- it has no dependencies beyond Node, so deferring
+   * the import would save nothing measurable.
+   */
+  let syncFeature: SyncFeature | undefined;
+  const sync = (): SyncFeature => {
+    if (syncFeature === undefined) {
+      syncFeature = new SyncFeature(vault, logger, (status) => sidebar.showSync(status));
+      context.subscriptions.push(syncFeature);
+    }
+    return syncFeature;
+  };
+  if (vscode.workspace.getConfiguration('gitpad.sync').get<boolean>('enabled', false)) {
+    sync();
+  }
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('gitpad.sync.setup', () => sync().setup()),
+    vscode.commands.registerCommand('gitpad.sync.now', () => sync().syncNow()),
+    vscode.commands.registerCommand('gitpad.sync.turnOff', () => sync().turnOff()),
+    vscode.commands.registerCommand('gitpad.sync.disconnect', () => sync().disconnect()),
+    vscode.commands.registerCommand('gitpad.sync.menu', () => sync().menu()),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('gitpad.sync.enabled')) sync();
+    }),
   );
 
   context.subscriptions.push(
