@@ -82,6 +82,32 @@ export default tseslint.config(
   },
 
   {
+    // The sync engine runs git and merges notes. Like core/, it must stay
+    // testable in plain vitest, so only src/sync/vscode/ may touch the editor.
+    files: ['src/sync/**/*.ts'],
+    ignores: ['src/sync/vscode/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'vscode',
+              message: 'The sync engine must not import vscode. Put editor code in src/sync/vscode/.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['**/ui/**', '**/platform/**', '**/sync/vscode/**'],
+              message: 'The sync engine must not depend on the UI layers.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  {
     // Build scripts and configs are Node scripts, not extension source.
     files: ['*.mjs', '*.config.mjs'],
     languageOptions: {
