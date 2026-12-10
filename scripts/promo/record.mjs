@@ -44,9 +44,10 @@ for (const [file, text] of Object.entries(files)) {
 const { app, page } = await launch({
   dir,
   vault,
-  // Laid out at 1280x720, rendered at 2x: the compositor can zoom in to ~2x
-  // and still draw from real pixels.
-  size: [1280, 720],
+  // Rendered at 2x so the compositor can zoom in on real pixels. Windows caps
+  // the window at the screen, so on a 1080p display this is 960x540 laid out;
+  // the real viewport is measured below, never assumed.
+  size: [960, 540],
   extraArgs: ['--force-device-scale-factor=2'],
   settings: {
     'breadcrumbs.enabled': false,
@@ -117,7 +118,10 @@ try {
   // ---- 1. hook: tight on the note, then pull back -------------------------
   d.mark('start');
   d.mark('scene', { name: 'hook' });
-  await d.focus(ed.locator('.ProseMirror'), { zoom: 2.0, pad: 10 });
+  // Just the lines being typed: big enough to read in a feed.
+  const top = await paragraph(ed, 'Ship').boundingBox();
+  const line = await paragraph(ed, 'Keep the video').boundingBox();
+  await d.focus({ x: line.x, y: top.y, width: line.width, height: line.y + line.height - top.y + 40 }, { zoom: 2.0, pad: 10 });
   d.caption('Stop alt-tabbing to take notes.');
   await d.wait(300);
   await d.click(paragraph(ed, 'Keep the video'), { dx: 0.6 });
@@ -165,9 +169,9 @@ try {
   // ---- 4. full-text search ---------------------------------------------------
   d.mark('scene', { name: 'search' });
   d.caption('Search inside every note.', { keys: 'Ctrl+Alt+F' });
-  await d.focus({ x: 260, y: 20, width: 760, height: 260 }, { zoom: 1.9 });
   await d.key('Control+Alt+F');
   await page.waitForSelector('.quick-input-widget input', { state: 'visible' });
+  await d.focus(page.locator('.quick-input-widget'), { zoom: 1.9, pad: 8 });
   await d.wait(350);
   await d.type('tram', { min: 110, max: 160 });
   await quickRow('Trip to Lisbon').waitFor();
@@ -199,7 +203,7 @@ try {
   d.caption('Back up to your own private GitHub repo.');
   await d.wait(300);
   await d.click(sb.locator('.sync-footer__link'), { dx: 0.35 });
-  await d.focus({ x: 300, y: 20, width: 680, height: 240 }, { zoom: 1.8 });
+  await d.focus(page.locator('.quick-input-widget'), { zoom: 1.8, pad: 8 });
   await d.click(quickRow('Create a new private repository'), { dx: 0.22 });
   d.pace(5);
   await quickRow('via gh').waitFor({ timeout: 30_000 });
@@ -226,7 +230,7 @@ try {
   // ---- 7. auto sync ----------------------------------------------------------
   d.mark('scene', { name: 'autosync' });
   d.caption('Every edit syncs on its own.');
-  await d.focus({ x: 280, y: 160, width: 1000, height: 560 }, { zoom: 1.5 });
+  await d.focus(page.locator('.part.editor'), { zoom: 1.5, pad: 0 });
   await d.click(paragraph(ed, 'rain jacket'), { dx: 0.98 });
   await page.keyboard.press('End');
   await d.type(' And sunscreen.');
@@ -259,7 +263,7 @@ try {
   // ---- 9. conflicts ------------------------------------------------------------
   d.mark('scene', { name: 'conflict' });
   d.caption('Same line edited on both? Both versions kept.');
-  await d.focus({ x: 280, y: 160, width: 1000, height: 560 }, { zoom: 1.4 });
+  await d.focus(page.locator('.part.editor'), { zoom: 1.4, pad: 0 });
   d.pace(16);
   otherDevice((clone, git) => {
     git('pull', '-q');
@@ -277,8 +281,10 @@ try {
   await d.wait(1200);
   // Open the other device's version: both edits, side by side in the tree.
   await d.click(toast('edited on two devices').locator('.monaco-button', { hasText: 'Open Other Version' }));
-  await d.focus({ x: 0, y: 40, width: 1280, height: 420 }, { zoom: 1.5 });
-  await webviewFrame(page, '.ProseMirror p:has-text("Saturday instead")');
+  d.pace(4); // the copy's editor loading
+  const copy = await webviewFrame(page, '.ProseMirror p:has-text("Saturday instead")');
+  d.pace(1);
+  await d.focus(copy.locator('.ProseMirror'), { zoom: 1.6 });
   await d.wait(2000);
 
   }
@@ -298,7 +304,8 @@ try {
   await cdp.send('Page.stopScreencast').catch(() => {});
   await d.wait(300);
   await Promise.all(writes);
-  await fsp.writeFile(path.join(dir, 'take.json'), JSON.stringify({ frames, events: d.events, viewport: [1280, 720], repo: REPO, owner: OWNER }, null, 1));
+  const viewport = await page.evaluate(() => [innerWidth, innerHeight]);
+  await fsp.writeFile(path.join(dir, 'take.json'), JSON.stringify({ frames, events: d.events, viewport, repo: REPO, owner: OWNER }, null, 1));
   console.log('frames', frames.length, 'events', d.events.length);
   await app.close();
 }

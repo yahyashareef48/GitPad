@@ -21,7 +21,9 @@ import { BEAT, renderScore } from './score.mjs';
  */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const [takeDir, outDir, formatArg = 'landscape,square,vertical'] = process.argv.slice(2);
+const [takeDir, outDir, formatArg = 'landscape,square,vertical'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+// --check: report framing problems for every focus and click, render nothing.
+const CHECK = process.argv.includes('--check');
 const take = JSON.parse(await fsp.readFile(path.join(takeDir, 'take.json'), 'utf8'));
 const FPS = 60;
 const BASE = 1.2;
@@ -80,39 +82,58 @@ const focuses = out.filter((e) => e.type === 'focus').map((e) => ({ ...e, scene:
 
 // ---- 3. layouts and camera ---------------------------------------------------------
 const [VW, VH] = take.viewport;
+// capBand: how far down the caption pill reaches (one line landscape, two
+// lines otherwise). A zoomed camera keeps its subject below it.
 const LAYOUTS = {
-  landscape: { w: 1920, h: 1080, win: { x: 170, y: 150, w: 1580 }, font: 46, maxZoom: 2.0, top: 150 },
-  square: { w: 1080, h: 1080, win: { x: 40, y: 300, w: 1000 }, font: 50, maxZoom: 2.3, top: 300, footer: true },
+  landscape: { w: 1920, h: 1080, win: { x: 170, y: 150, w: 1580 }, font: 46, capBand: 125, maxZoom: 1.9, top: 150 },
+  square: { w: 1080, h: 1080, win: { x: 40, y: 300, w: 1000 }, font: 50, capBand: 195, maxZoom: 2.3, top: 300, footer: true },
   // A whole VS Code window is too small to read on a phone: the vertical cut
   // never shows less than ~60% of it, except for the reveal and the end card.
-  vertical: { w: 1080, h: 1920, win: { x: 20, y: 620, w: 1040 }, font: 58, maxZoom: 2.6, minZoom: 1.6, fullZoom: 1.55, top: 620, footer: true },
+  vertical: { w: 1080, h: 1920, win: { x: 20, y: 620, w: 1040 }, font: 58, capBand: 230, maxZoom: 2.6, minZoom: 1.6, fillWidth: true, fullZoom: 1.55, top: 620, footer: true },
 };
 
 function planCamera(L) {
   const win = { ...L.win, h: L.win.w * (VH / VW) };
   const s = win.w / VW;
   const full = { cx: L.w / 2, cy: L.h / 2, z: 1 };
-  const target = (f) => {
+  const target = (f, i = focuses.indexOf(f)) => {
     if (!f.box) {
       if (!L.fullZoom || f.scene === 'reveal' || f.scene === 'end') return full;
-      return { cx: win.x + win.w * 0.55, cy: win.y + win.h / 2, z: L.fullZoom };
+      return { cx: win.x + win.w * 0.5, cy: win.y + win.h / 2, z: L.fullZoom };
     }
     const pad = f.pad ?? 40;
     const bx = win.x + (f.box.x - pad) * s;
     const by = win.y + (f.box.y - pad) * s;
     const bw = (f.box.width + 2 * pad) * s;
     const bh = (f.box.height + 2 * pad) * s;
-    // Leave room for the caption band at the top of the frame.
-    const usableH = L.h - L.font * 3.2;
-    let z = Math.min(f.zoom ?? 2, L.maxZoom, L.w / bw, usableH / bh);
+    // The subject goes in the safe area: below the caption, inside the frame.
+    const safeTop = L.capBand;
+    const safeH = L.h - safeTop - 16;
+    // On a phone, a subject should fill the width whatever zoom the take asked for.
+    let z = Math.min(L.fillWidth ? Infinity : f.zoom ?? 2, L.maxZoom, L.w / bw, safeH / bh);
     z = Math.max(L.minZoom ?? 1, z);
     let cx = bx + bw / 2;
-    let cy = by + bh / 2 - (L.font * 1.6) / z;
-    // Keep the view on the window (a sliver of background at most).
+    // Screen y of the box centre should be the safe area's centre.
+    let cy = by + bh / 2 - (safeTop + safeH / 2 - L.h / 2) / z;
+    // Keep the view on the window (a sliver of background at most), but never
+    // at the cost of the subject: clamp first, then pull the box back in.
     const clamp = (c, viewSize, lo, hi) => (hi - lo <= viewSize ? (lo + hi) / 2 : Math.min(Math.max(c, lo + viewSize / 2), hi - viewSize / 2));
     const m = 24;
     cx = clamp(cx, L.w / z, win.x - m, win.x + win.w + m);
     cy = clamp(cy, L.h / z, Math.min(win.y - m, 0), Math.max(win.y + win.h + m, L.h));
+    const ux0 = win.x + f.box.x * s, ux1 = ux0 + f.box.width * s;
+    const uy0 = win.y + f.box.y * s, uy1 = uy0 + f.box.height * s;
+    const vx0 = cx - L.w / 2 / z, vx1 = cx + L.w / 2 / z;
+    const vy0 = cy - L.h / 2 / z + safeTop / z, vy1 = cy + L.h / 2 / z - 16 / z;
+    // A box bigger than the view (the phone cut's zoom floor): look where the
+    // action is -- the first click while this focus holds -- not at the middle.
+    const next = focuses[i + 1]?.T ?? Infinity;
+    const act = out.find((e) => e.type === 'click' && e.T >= f.T - 0.3 && e.T < next);
+    const follow = (c, size, lo, hi, p) => Math.min(Math.max(p, lo + size / 2), hi - size / 2);
+    if (ux1 - ux0 <= vx1 - vx0) cx += Math.max(0, ux1 - vx1) - Math.max(0, vx0 - ux0);
+    else if (act) cx = follow(cx, vx1 - vx0, ux0, ux1, win.x + act.x * s);
+    if (uy1 - uy0 <= vy1 - vy0) cy += Math.max(0, uy1 - vy1) - Math.max(0, vy0 - uy0);
+    else if (act) cy = follow(cy, vy1 - vy0, uy0, uy1, win.y + act.y * s) - (vy0 + vy1 - 2 * cy) / 2;
     return { cx, cy, z };
   };
   const frames = [];
@@ -127,7 +148,8 @@ function planCamera(L) {
     while (fi + 1 < focuses.length && focuses[fi + 1].T <= T) fi += 1;
     const tgt = fi >= 0 ? target(focuses[fi]) : full;
     const goal = { cx: tgt.cx, cy: tgt.cy, lz: Math.log(tgt.z) };
-    if (!cur) cur = { ...goal };
+    // Open already framed on the first subject: the first frame is the thumbnail.
+    if (!cur) cur = fi < 0 && focuses[0]?.T < 0.2 ? { ...goal, ...(() => { const g = target(focuses[0]); return { cx: g.cx, cy: g.cy, lz: Math.log(g.z) }; })() } : { ...goal };
     for (const key of ['cx', 'cy', 'lz']) {
       const a = w * w * (goal[key] - cur[key]) - 2 * w * vel[key];
       vel[key] += a * dt;
@@ -135,7 +157,47 @@ function planCamera(L) {
     }
     frames.push({ cx: cur.cx, cy: cur.cy, z: Math.exp(cur.lz) });
   }
-  return { frames, win };
+  return { frames, win, target };
+}
+
+/**
+ * Framing report: for every focus, how much of its box the settled camera
+ * actually shows below the caption; for every click, whether the point is on
+ * screen. Coordinates in the take's viewport pixels.
+ */
+function checkFraming(format, L, cam, win) {
+  const s = win.w / VW;
+  const viewAt = (k) => {
+    const { cx, cy, z } = cam[Math.min(k, cam.length - 1)];
+    const toVp = (X, Y) => [(X - win.x) / s, (Y - win.y) / s];
+    const [x0, y0] = toVp(cx - L.w / 2 / z, cy - L.h / 2 / z + L.capBand / z);
+    const [x1, y1] = toVp(cx + L.w / 2 / z, cy + L.h / 2 / z);
+    return { x0, y0, x1, y1, z };
+  };
+  const problems = [];
+  focuses.forEach((f, i) => {
+    if (!f.box || f.scene === 'end') return;
+    const settle = Math.round((f.T + 0.7) * FPS);
+    const until = Math.round((focuses[i + 1]?.T ?? endAt) * FPS);
+    if (settle >= until) return problems.push(`${f.T.toFixed(2)} focus replaced before the camera settled`);
+    const v = viewAt(settle);
+    const b = f.box;
+    const ix = Math.max(0, Math.min(b.x + b.width, v.x1) - Math.max(b.x, v.x0));
+    const iy = Math.max(0, Math.min(b.y + b.height, v.y1) - Math.max(b.y, v.y0));
+    const shown = (ix * iy) / (b.width * b.height);
+    // A box wider or taller than the view is followed by its click instead (checked below).
+    const fits = b.width <= v.x1 - v.x0 && b.height <= v.y1 - v.y0;
+    if (fits && shown < 0.98) problems.push(`${f.T.toFixed(2)} focus ${f.scene}: shows ${(shown * 100).toFixed(0)}% of box (view ${[v.x0, v.y0, v.x1, v.y1].map(Math.round)} z${v.z.toFixed(2)}, box ${[b.x, b.y, b.x + b.width, b.y + b.height].map(Math.round)})`);
+  });
+  for (const e of out) {
+    if (e.type !== 'click' || e.T > endAt) continue;
+    const v = viewAt(Math.round(e.T * FPS));
+    const inside = e.x > v.x0 + 8 && e.x < v.x1 - 8 && e.y > v.y0 + 8 && e.y < v.y1 - 8;
+    if (!inside) problems.push(`${e.T.toFixed(2)} click at ${Math.round(e.x)},${Math.round(e.y)} off screen (view ${[v.x0, v.y0, v.x1, v.y1].map(Math.round)})`);
+  }
+  console.log(`${format}: ${problems.length ? problems.length + ' framing problems' : 'framing OK'}`);
+  for (const p of problems) console.log('  ' + p);
+  return problems;
 }
 
 /** Whooshes for camera moves big enough to feel like a cut. */
@@ -158,6 +220,15 @@ function cameraSounds(L) {
 
 await fsp.mkdir(outDir, { recursive: true });
 await fsp.writeFile(path.join(outDir, 'timeline.txt'), out.filter((e) => !['key', 'click', 'pace'].includes(e.type)).map((e) => `${e.T.toFixed(2)}  ${e.type} ${e.name ?? e.text ?? e.theme ?? ''}`).join('\n'));
+
+if (CHECK) {
+  for (const format of formatArg.split(',')) {
+    const L = LAYOUTS[format];
+    const { frames, win } = planCamera(L);
+    checkFraming(format, L, frames, win);
+  }
+  process.exit(0);
+}
 
 // ---- 4. draw --------------------------------------------------------------------------
 const formats = formatArg.split(',');

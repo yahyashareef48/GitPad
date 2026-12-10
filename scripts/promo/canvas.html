@@ -188,7 +188,21 @@ function drawCaption(cap, age, alpha, lift, anchorY) {
   ctx.restore();
 }
 
+/** A dark band behind the captions whenever the zoomed window slides under them. */
+function scrim(cam) {
+  const winTop = (win.y - cam.cy) * cam.z + L.h / 2;
+  const k = clamp01((L.capBand - winTop) / 60);
+  if (k <= 0) return;
+  const g = ctx.createLinearGradient(0, 0, 0, L.capBand + 50);
+  g.addColorStop(0, `rgba(9,10,14,${0.92 * k})`);
+  g.addColorStop(0.7, `rgba(9,10,14,${0.8 * k})`);
+  g.addColorStop(1, 'rgba(9,10,14,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, L.w, L.capBand + 50);
+}
+
 function captionsLayer(T, cam) {
+  scrim(cam);
   const winTop = (win.y - cam.cy) * cam.z + L.h / 2;
   const anchorY = winTop / 2;
   let i = -1;
