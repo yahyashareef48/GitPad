@@ -1,5 +1,24 @@
 # Change Log
 
+## [0.2.0] — 2026-12-10
+
+Phase 2: optional Git sync.
+
+- **GitPad: Set Up Sync** creates a private repository (with `gh`, `glab` or `tea`) or connects an
+  existing one by address. GitPad uses your installed `git` and its existing sign-in, and stores no
+  credentials of its own.
+- Notes sync a few seconds after you stop typing, when the window regains focus, and every few
+  minutes. Offline edits are committed locally and sync when you reconnect.
+- Git merges edits from different devices. If two devices change the same line, both versions are
+  kept, the other one as `Note (conflict from <device>, <date>).pad`, so no text is lost.
+- Sync pauses with an explanation instead of guessing when something is wrong:
+  - another device deleted many notes
+  - the repository was rewritten or turned public
+  - a manual git operation is half-finished
+- Status bar item with a sync menu, and a sidebar footer with sync state, Sync now, Reload and a list
+  of notes that have two versions.
+- Sync is off by default. While it's off, GitPad runs no git commands.
+
 ## [0.1.1] — 2026-08-02
 
 Documentation only. No functional changes.

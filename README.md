@@ -25,17 +25,21 @@ code --install-extension YahyaShareef.gitpad
 - **Ranked full-text search.** Title matches beat body matches.
 - **Themes for free.** Every colour resolves from VS Code's own variables, so light, dark,
   high-contrast and third-party themes all work.
+- **Git sync, opt-in.** Run **GitPad: Set Up Sync** to create a private repository or connect an
+  existing one. Notes sync a few seconds after you stop typing. GitPad uses the `git` you already
+  have, and its existing sign-in, so it stores no credentials. If two devices edit the same line,
+  both versions are kept side by side. Nothing is silently overwritten.
 
 ## What it does not do yet
 
-- **Git sync.** It is the next phase and the reason for the name: clone or create a private repo,
-  auto-commit shortly after you stop typing, and conflict handling that never discards content.
 - **Wikilinks (`[[note]]`).** Built and tested, but disabled — renames and deletes have cases still
   worth getting right before it ships.
 - **Image uploads.** Images are external URLs only.
 - **Boards and flowcharts.** Phase 3.
 
-Version 0.1.0 is the local half, and deliberately honest about being early.
+Sync needs Git 2.38 or newer installed. Creating a repository from inside VS Code also needs the
+GitHub CLI (`gh`), GitLab's `glab`, or Gitea's `tea`; without one you can still connect any
+repository by its address. Sync is not available in VS Code for the Web.
 
 ## Getting started
 
