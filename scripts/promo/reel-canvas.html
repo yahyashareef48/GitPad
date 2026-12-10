@@ -1,0 +1,306 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>reel canvas</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script>
+/*
+ * Paints one Reel frame per call. reel-compose.mjs owns time, cameras and
+ * captions; this page only draws them.
+ */
+const ORANGE = '#F05133';
+const FONT = '"Segoe UI", system-ui, sans-serif';
+let cfg, canvas, ctx, logo, first;
+const cache = new Map();
+
+function load(src) {
+  let e = cache.get(src);
+  if (!e) {
+    const img = new Image();
+    img.src = src;
+    e = { ready: img.decode().then(() => img), used: 0 };
+    cache.set(src, e);
+  }
+  e.used = performance.now();
+  if (cache.size > 60) {
+    for (const [k] of [...cache.entries()].sort((a, b) => a[1].used - b[1].used).slice(0, 20)) cache.delete(k);
+  }
+  return e.ready;
+}
+
+window.setup = async (c) => {
+  cfg = c;
+  canvas = document.getElementById('c');
+  canvas.width = cfg.W;
+  canvas.height = cfg.H;
+  ctx = canvas.getContext('2d');
+  logo = await load('/icon.png');
+  await document.fonts.load(`700 40px ${FONT}`);
+};
+
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const easeOut = (x) => 1 - (1 - clamp01(x)) ** 3;
+const easeOutBack = (x) => { x = clamp01(x); const c = 1.7; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; };
+const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+
+function background(c, T) {
+  const g = c.createLinearGradient(0, 0, 0, cfg.H);
+  g.addColorStop(0, '#0d0f15');
+  g.addColorStop(1, '#08090d');
+  c.fillStyle = g;
+  c.fillRect(0, 0, cfg.W, cfg.H);
+  const glow = (x, y, r, col) => {
+    const rg = c.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, col);
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = rg;
+    c.fillRect(0, 0, cfg.W, cfg.H);
+  };
+  glow(cfg.W * (0.15 + 0.05 * Math.sin(T * 0.5)), cfg.H * 0.92, 1300, 'rgba(240,81,51,0.30)');
+  glow(cfg.W * (0.9 + 0.05 * Math.cos(T * 0.4)), cfg.H * 0.08, 1200, 'rgba(91,108,255,0.22)');
+}
+
+async function pane(c, win, p, state) {
+  const { pane: box, cx, cy, s } = p.cam;
+  const [vw] = cfg.views[win];
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,0.6)';
+  c.shadowBlur = 50;
+  c.shadowOffsetY = 18;
+  c.fillStyle = '#1e1e1e';
+  rr(c, box.x, box.y, box.w, box.h, 26);
+  c.fill();
+  c.restore();
+  if (p.src) {
+    const img = await load(p.src);
+    const r = img.naturalWidth / vw;
+    const cw = box.w / s;
+    const ch = box.h / s;
+    c.save();
+    rr(c, box.x, box.y, box.w, box.h, 26);
+    c.clip();
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(img, (cx - cw / 2) * r, (cy - ch / 2) * r, cw * r, ch * r, box.x, box.y, box.w, box.h);
+    // The line that just arrived, ringed.
+    for (const h of cfg.highlights) {
+      if (h.win !== win || state.scene !== 'zoom' || state.T < h.T) continue;
+      const k = easeOut((state.T - h.T) / 0.35);
+      const x = box.x + (h.box.x - 10 - (cx - cw / 2)) * s;
+      const y = box.y + (h.box.y - 6 - (cy - ch / 2)) * s;
+      const w = Math.min(330, h.box.width) * s + 20 * s;
+      const hh = (h.box.height + 12) * s;
+      c.globalAlpha = k;
+      c.fillStyle = 'rgba(240,81,51,0.14)';
+      rr(c, x, y, w, hh, 14);
+      c.fill();
+      c.lineWidth = 5;
+      c.strokeStyle = ORANGE;
+      c.shadowColor = 'rgba(240,81,51,0.8)';
+      c.shadowBlur = 24;
+      c.stroke();
+      c.globalAlpha = 1;
+      c.shadowBlur = 0;
+    }
+    if (state.dim === win) {
+      c.fillStyle = 'rgba(6,7,10,0.6)';
+      c.fillRect(box.x, box.y, box.w, box.h);
+    }
+    c.restore();
+  }
+  c.save();
+  c.lineWidth = 2;
+  c.strokeStyle = 'rgba(255,255,255,0.12)';
+  rr(c, box.x, box.y, box.w, box.h, 26);
+  c.stroke();
+  // Which device this is.
+  const label = cfg.labels[win];
+  c.font = `600 30px ${FONT}`;
+  const tw = c.measureText(label).width;
+  const lx = box.x + 18, ly = box.y + 18, lh = 50;
+  c.fillStyle = 'rgba(12,13,18,0.82)';
+  rr(c, lx, ly, tw + 66, lh, lh / 2);
+  c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.16)';
+  c.stroke();
+  c.fillStyle = win === 'top' ? ORANGE : '#5b8cff';
+  c.beginPath();
+  c.arc(lx + 28, ly + lh / 2, 8, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#f0f3f6';
+  c.textBaseline = 'middle';
+  c.fillText(label, lx + 46, ly + lh / 2 + 1);
+  c.restore();
+}
+
+function words(text) {
+  // *accent* runs, kept inside their word.
+  const out = [];
+  let accent = false;
+  for (const raw of text.split(' ').filter(Boolean)) {
+    const runs = [];
+    for (const [i, piece] of raw.split('*').entries()) {
+      if (i > 0) accent = !accent;
+      if (piece) runs.push({ t: piece, accent });
+    }
+    out.push(runs);
+  }
+  return out;
+}
+
+function caption(c, cap, age, alpha, lift) {
+  const size = cfg.CAPTION.font;
+  c.save();
+  c.font = `800 ${size}px ${FONT}`;
+  const space = c.measureText(' ').width;
+  const logoW = cap.logo ? size * 1.1 : 0;
+  const maxW = cfg.CAPTION.maxW - size * 1.2 - logoW;
+  const lines = [[]];
+  let lw = 0;
+  for (const runs of words(cap.text)) {
+    const ww = runs.reduce((s, r) => s + c.measureText(r.t).width, 0);
+    if (lw > 0 && lw + space + ww > maxW) { lines.push([]); lw = 0; }
+    lines.at(-1).push({ runs, ww });
+    lw += (lw > 0 ? space : 0) + ww;
+  }
+  const widths = lines.map((l) => l.reduce((s, w, i) => s + w.ww + (i ? space : 0), 0));
+  const lineH = size * 1.18;
+  const padX = size * 0.6, padY = size * 0.36;
+  const w = Math.max(...widths) + padX * 2 + logoW;
+  const h = lines.length * lineH + padY * 2;
+  const scale = 0.84 + 0.16 * easeOutBack(age / 0.4);
+  c.globalAlpha = alpha;
+  c.translate(cfg.CAPTION.cx, cfg.CAPTION.cy - lift);
+  c.scale(scale, scale);
+  c.shadowColor = 'rgba(0,0,0,0.5)';
+  c.shadowBlur = 34;
+  c.shadowOffsetY = 12;
+  c.fillStyle = 'rgba(16,18,25,0.92)';
+  rr(c, -w / 2, -h / 2, w, h, Math.min(h / 2, size * 0.8));
+  c.fill();
+  c.shadowColor = 'transparent';
+  c.lineWidth = 2;
+  c.strokeStyle = 'rgba(255,255,255,0.14)';
+  c.stroke();
+  if (cap.logo) c.drawImage(logo, -w / 2 + padX * 0.7, -size * 0.45, size * 0.9, size * 0.9);
+  c.textBaseline = 'middle';
+  let y = -h / 2 + padY + lineH / 2;
+  lines.forEach((line, i) => {
+    let x = -widths[i] / 2 + logoW / 2;
+    for (const word of line) {
+      let rx = x;
+      for (const r of word.runs) {
+        c.fillStyle = r.accent ? ORANGE : '#ffffff';
+        c.fillText(r.t, rx, y + 2);
+        rx += c.measureText(r.t).width;
+      }
+      x += word.ww + space;
+    }
+    y += lineH;
+  });
+  c.restore();
+}
+
+function captions(c, T) {
+  const list = cfg.captions;
+  let i = -1;
+  while (i + 1 < list.length && list[i + 1].T <= T + 1e-6) i += 1;
+  if (i < 0) return;
+  const cur = list[i];
+  const prev = list[i - 1];
+  // The opening caption is already up on frame 0: no pop, or the loop shows a seam.
+  const age = cur.T < 0.05 ? 10 : T - cur.T;
+  if (prev && prev.text && age < 0.16) caption(c, prev, 10, 1 - age / 0.16, 14 * (age / 0.16));
+  if (cur.text) {
+    const a = age - (prev && prev.text && cur.T >= 0.05 ? 0.08 : 0);
+    if (a > 0) caption(c, cur, a, clamp01(a / 0.14), (1 - easeOut(a / 0.3)) * -16);
+  }
+}
+
+async function paint(c, state) {
+  background(c, state.T);
+  for (const win of ['top', 'bottom']) {
+    if (state.panes[win]) await pane(c, win, state.panes[win], state);
+  }
+  captions(c, state.T);
+}
+
+window.keepAsFirst = async (state) => {
+  first = document.createElement('canvas');
+  first.width = cfg.W;
+  first.height = cfg.H;
+  await paint(first.getContext('2d'), state);
+};
+
+window.draw = async (state) => {
+  await paint(ctx, state);
+  // The last half second dissolves into frame 0, so the Reel loops cleanly.
+  const k = (state.T - (cfg.duration - cfg.loopFade)) / cfg.loopFade;
+  if (k > 0) {
+    ctx.globalAlpha = Math.min(1, (1 - Math.cos(Math.PI * clamp01(k + 1 / (cfg.loopFade * 30)))) / 2);
+    ctx.drawImage(first, 0, 0);
+    ctx.globalAlpha = 1;
+  }
+  return canvas.toDataURL('image/jpeg', 0.94).split(',')[1];
+};
+
+/** The current frame with Instagram's UI zones shaded, for checking. */
+window.snapshot = ({ overlay }) => {
+  const o = document.createElement('canvas');
+  o.width = cfg.W;
+  o.height = cfg.H;
+  const c = o.getContext('2d');
+  c.drawImage(canvas, 0, 0);
+  if (overlay) {
+    const S = cfg.SAFE;
+    c.fillStyle = 'rgba(255,0,60,0.28)';
+    c.fillRect(0, 0, cfg.W, S.y0);
+    c.fillRect(0, S.y1, cfg.W, cfg.H - S.y1);
+    c.fillRect(S.x1, S.y0, cfg.W - S.x1, S.y1 - S.y0);
+    c.fillRect(0, S.y0, S.x0, S.y1 - S.y0);
+    c.setLineDash([16, 10]);
+    c.lineWidth = 4;
+    c.strokeStyle = '#00ff9c';
+    c.strokeRect(S.x0, S.y0, S.x1 - S.x0, S.y1 - S.y0);
+    c.setLineDash([]);
+    // Rough stand-ins for Instagram's own chrome.
+    c.fillStyle = 'rgba(255,255,255,0.85)';
+    c.font = `600 34px ${FONT}`;
+    c.fillText('Reels', 40, 110);
+    for (let i = 0; i < 4; i += 1) { c.beginPath(); c.arc(1010, 1180 + i * 130, 30, 0, Math.PI * 2); c.fill(); }
+    c.fillText('@username · Follow', 40, 1700);
+    c.fillText('Caption text…', 40, 1760);
+  }
+  return o.toDataURL('image/png').split(',')[1];
+};
+
+/** Cover: the frame where the line has landed, with the hook inside the 1080x1350 grid crop. */
+window.cover = () => {
+  const o = document.createElement('canvas');
+  o.width = cfg.W;
+  o.height = cfg.H;
+  const c = o.getContext('2d');
+  c.drawImage(canvas, 0, 0);
+  c.fillStyle = 'rgba(8,9,13,0.55)';
+  c.fillRect(0, 0, cfg.W, cfg.H);
+  // Grid crop is the centre 1080x1350: y 285..1635.
+  const mid = 960;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.shadowColor = 'rgba(0,0,0,0.6)';
+  c.shadowBlur = 30;
+  c.font = `800 120px ${FONT}`;
+  c.fillStyle = '#fff';
+  c.fillText('Type here.', cfg.W / 2, mid - 150);
+  c.font = `800 92px ${FONT}`;
+  c.fillStyle = ORANGE;
+  c.fillText('It’s on your', cfg.W / 2, mid - 10);
+  c.fillText('other PC.', cfg.W / 2, mid + 95);
+  c.shadowBlur = 0;
+  c.drawImage(logo, cfg.W / 2 - 150, mid + 230, 72, 72);
+  c.font = `700 56px ${FONT}`;
+  c.fillStyle = '#fff';
+  c.textAlign = 'left';
+  c.fillText('GitPad', cfg.W / 2 - 62, mid + 268);
+  return o.toDataURL('image/png').split(',')[1];
+};
+</script>

@@ -124,6 +124,11 @@ const SFX = {
   synced: () => mixAll([[0, bell(84, 1.2)], [0.08, bell(88, 1.2)], [0.16, bell(91, 1.4)]]),
   arrive: () => mixAll([84, 88, 91, 96].map((m, k) => [k * 0.06, bell(m, 1.0, 5)])),
   whoosh: () => whoosh(0.45),
+  // The network dropping: a muffled low thud.
+  thud: () => {
+    const lp = lowpass(400);
+    return synth(0.5, (t) => 0.9 * Math.sin(TAU * (48 * t + 30 * (1 - Math.exp(-14 * t)) / 14)) * Math.exp(-7 * t) + 0.5 * lp(noise()) * Math.exp(-20 * t));
+  },
 };
 
 function mixAll(parts) {
@@ -167,8 +172,10 @@ function reverb(input, mix = 0.25) {
  * @param duration output length in seconds
  * @param anchor  output time of the drop (bar 0, beat 0)
  * @param endAt   output time the end card lands
+ * @param music   false for UI sounds only (a mix to lay in-app music under)
+ * @param ending  false for a loop: no final chord, no fade-in at the head
  */
-export async function renderScore({ events, duration, anchor, endAt, file }) {
+export async function renderScore({ events, duration, anchor, endAt, file, music: withMusic = true, ending = true }) {
   const N = Math.ceil((duration + 0.5) * SR);
   const music = new Float32Array(N);
   const sfx = new Float32Array(N);
@@ -233,16 +240,18 @@ export async function renderScore({ events, duration, anchor, endAt, file }) {
 
   for (let i = 0; i < N; i += 1) music[i] *= duck[i];
 
-  // End card: one big final chord that rings out.
-  put(music, endAt, kick(1.2), 0.9);
-  put(music, endAt, impact(), 0.5);
-  put(music, endAt, chord([45, 57, 60, 64, 69, 72], 3.2, 1800).map((v, i) => v * Math.exp(-i / SR * 0.9)), 0.3);
-  put(music, endAt + 0.05, mixAll([[0, bell(81, 2, 2)], [0.09, bell(84, 2, 2)], [0.18, bell(88, 2.2, 2)]]), 0.12);
+  if (ending) {
+    // End card: one big final chord that rings out.
+    put(music, endAt, kick(1.2), 0.9);
+    put(music, endAt, impact(), 0.5);
+    put(music, endAt, chord([45, 57, 60, 64, 69, 72], 3.2, 1800).map((v, i) => v * Math.exp(-i / SR * 0.9)), 0.3);
+    put(music, endAt + 0.05, mixAll([[0, bell(81, 2, 2)], [0.09, bell(84, 2, 2)], [0.18, bell(88, 2.2, 2)]]), 0.12);
+    // Fade the bed in from silence at the head.
+    for (let i = 0; i < Math.min(N, 0.6 * SR); i += 1) music[i] *= i / (0.6 * SR);
+  }
+  if (!withMusic) music.fill(0);
 
-  // Fade the bed in from silence at the head.
-  for (let i = 0; i < Math.min(N, 0.6 * SR); i += 1) music[i] *= i / (0.6 * SR);
-
-  const GAIN = { click: 0.35, key: 0.18, pop: 0.3, tick: 0.28, theme: 0.22, notify: 0.3, synced: 0.3, arrive: 0.26, whoosh: 0.22 };
+  const GAIN = { click: 0.35, key: 0.18, pop: 0.3, tick: 0.28, theme: 0.22, notify: 0.3, synced: 0.3, arrive: 0.26, whoosh: 0.22, thud: 0.4 };
   let themeCount = 0;
   for (const e of events) {
     const make = SFX[e.type];
