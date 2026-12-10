@@ -65,13 +65,20 @@ export async function searchNotes(
 
   picker.busy = false;
 
-  picker.onDidChangeValue((value) => {
+  const showResults = (value: string): void => {
     picker.items = index.search(value).map((hit) => ({
       label: hit.title,
       description: hit.excerpt,
+      // Without this VS Code hides every hit whose title doesn't contain the
+      // query -- i.e. exactly the hits only full-text search can find.
+      alwaysShow: true,
       hit,
     }));
-  });
+  };
+
+  picker.onDidChangeValue(showResults);
+  // Whatever was typed while the index built has no change event left to fire.
+  showResults(picker.value);
 
   picker.onDidAccept(() => {
     const selected = picker.selectedItems[0];

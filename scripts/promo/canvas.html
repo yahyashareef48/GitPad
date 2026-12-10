@@ -1,0 +1,323 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>promo canvas</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script>
+/*
+ * Draws one output frame per call. compose.mjs owns time, camera and
+ * captions; this page only paints them. Stateless apart from the image cache.
+ */
+const ORANGE = '#F05133';
+const FONT = '"Segoe UI", system-ui, sans-serif';
+let L, win, captions, endAt, owner, ctx, canvas, logo;
+const cache = new Map();
+
+function load(src) {
+  let entry = cache.get(src);
+  if (!entry) {
+    const img = new Image();
+    img.src = src;
+    entry = { img, ready: img.decode().then(() => img), used: 0 };
+    cache.set(src, entry);
+  }
+  entry.used = performance.now();
+  return entry.ready;
+}
+function trimCache() {
+  if (cache.size < 40) return;
+  const old = [...cache.entries()].sort((a, b) => a[1].used - b[1].used).slice(0, cache.size - 30);
+  for (const [k] of old) cache.delete(k);
+}
+
+window.setup = async (cfg) => {
+  ({ L, win, captions, endAt, owner } = cfg);
+  canvas = document.getElementById('c');
+  canvas.width = L.w;
+  canvas.height = L.h;
+  ctx = canvas.getContext('2d');
+  logo = await load('/icon.png');
+  await document.fonts.load(`700 40px ${FONT}`);
+};
+
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const easeOut = (x) => 1 - (1 - clamp01(x)) ** 3;
+const easeOutBack = (x) => { x = clamp01(x); const c = 1.7; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; };
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function background(T) {
+  const g = ctx.createLinearGradient(0, 0, 0, L.h);
+  g.addColorStop(0, '#0d0f15');
+  g.addColorStop(1, '#090a0e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, L.w, L.h);
+  const glow = (x, y, r, color) => {
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, color);
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, L.w, L.h);
+  };
+  const big = Math.max(L.w, L.h);
+  glow(L.w * (0.12 + 0.04 * Math.sin(T * 0.35)), L.h * (0.95 + 0.03 * Math.cos(T * 0.3)), big * 0.75, 'rgba(240,81,51,0.30)');
+  glow(L.w * (0.9 + 0.04 * Math.cos(T * 0.27)), L.h * (0.05 + 0.03 * Math.sin(T * 0.4)), big * 0.7, 'rgba(91,108,255,0.20)');
+}
+
+function windowLayer(img, cam, blur) {
+  ctx.save();
+  ctx.setTransform(cam.z, 0, 0, cam.z, L.w / 2 - cam.cx * cam.z, L.h / 2 - cam.cy * cam.z);
+  const r = 14;
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 70 * cam.z;
+  ctx.shadowOffsetY = 26 * cam.z;
+  ctx.fillStyle = '#1e1e1e';
+  roundRect(win.x, win.y, win.w, win.h, r);
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.save();
+  roundRect(win.x, win.y, win.w, win.h, r);
+  ctx.clip();
+  if (blur > 0) ctx.filter = `blur(${blur}px)`;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, win.x, win.y, win.w, win.h);
+  ctx.filter = 'none';
+  ctx.restore();
+  ctx.lineWidth = 1.5 / cam.z;
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+  roundRect(win.x, win.y, win.w, win.h, r);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Words, with *accent* runs, wrapped to a width. */
+function layoutCaption(text, keys, size, maxW) {
+  ctx.font = `700 ${size}px ${FONT}`;
+  // A word may carry an accented run, e.g. "*GitPad*:" -- keep it one word.
+  const words = [];
+  let accent = false;
+  for (const raw of text.split(' ').filter(Boolean)) {
+    const runs = [];
+    for (const [i, piece] of raw.split('*').entries()) {
+      if (i > 0) accent = !accent;
+      if (piece) runs.push({ t: piece, accent });
+    }
+    words.push({ w: runs.map((r) => r.t).join(''), runs });
+  }
+  const space = ctx.measureText(' ').width;
+  const lines = [[]];
+  let width = 0;
+  for (const word of words) {
+    const ww = ctx.measureText(word.w).width;
+    if (width > 0 && width + space + ww > maxW) { lines.push([]); width = 0; }
+    lines.at(-1).push({ ...word, ww });
+    width += (width > 0 ? space : 0) + ww;
+  }
+  const keySize = size * 0.62;
+  let keysW = 0;
+  const keyParts = keys ? keys.split('+') : [];
+  if (keys) {
+    ctx.font = `600 ${keySize}px ${FONT}`;
+    keysW = keyParts.reduce((s, k) => s + ctx.measureText(k).width + keySize * 0.9 + keySize * 0.5, 0);
+  }
+  const widths = lines.map((l) => l.reduce((s, x, i) => s + x.ww + (i ? space : 0), 0));
+  return { lines, widths, space, keyParts, keySize, keysW };
+}
+
+function drawCaption(cap, age, alpha, lift, anchorY) {
+  const size = L.font;
+  const lay = layoutCaption(cap.text, cap.keys, size, L.w * 0.84 - size * 1.4);
+  const lineH = size * 1.22;
+  const keysRow = cap.keys ? size * 1.1 : 0;
+  const contentW = Math.max(...lay.widths, lay.keysW);
+  const padX = size * 0.7, padY = size * 0.42;
+  const w = contentW + padX * 2;
+  const h = lay.lines.length * lineH + keysRow + padY * 2 - (size * 0.12);
+  const scale = 0.84 + 0.16 * easeOutBack(age / 0.4);
+  const cy = Math.max(h / 2 + size * 0.55, anchorY) - lift;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(L.w / 2, cy);
+  ctx.scale(scale, scale);
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = 'rgba(17,19,26,0.86)';
+  roundRect(-w / 2, -h / 2, w, h, Math.min(h / 2, size * 0.75));
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.stroke();
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${size}px ${FONT}`;
+  let y = -h / 2 + padY + lineH / 2 - size * 0.04;
+  lay.lines.forEach((line, i) => {
+    let x = -lay.widths[i] / 2;
+    for (const word of line) {
+      let rx = x;
+      for (const run of word.runs) {
+        ctx.fillStyle = run.accent ? ORANGE : '#ffffff';
+        ctx.fillText(run.t, rx, y);
+        rx += ctx.measureText(run.t).width;
+      }
+      x += word.ww + lay.space;
+    }
+    y += lineH;
+  });
+  if (cap.keys) {
+    const ks = lay.keySize;
+    ctx.font = `600 ${ks}px ${FONT}`;
+    let x = -lay.keysW / 2;
+    y = y - lineH / 2 + keysRow / 2 + size * 0.05;
+    for (const k of lay.keyParts) {
+      const kw = ctx.measureText(k).width + ks * 0.9;
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      roundRect(x, y - ks * 0.75, kw, ks * 1.5, ks * 0.3);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      ctx.stroke();
+      ctx.fillStyle = '#e6edf3';
+      ctx.fillText(k, x + ks * 0.45, y + ks * 0.02);
+      x += kw + ks * 0.5;
+    }
+  }
+  ctx.restore();
+}
+
+function captionsLayer(T, cam) {
+  const winTop = (win.y - cam.cy) * cam.z + L.h / 2;
+  const anchorY = winTop / 2;
+  let i = -1;
+  while (i + 1 < captions.length && captions[i + 1].T <= T) i += 1;
+  if (i < 0) return;
+  const cur = captions[i];
+  const prev = captions[i - 1];
+  const age = T - cur.T;
+  if (prev && prev.text && age < 0.18) {
+    const k = age / 0.18;
+    drawCaption(prev, 1, 1 - k, 12 * k, anchorY);
+  }
+  if (cur.text) {
+    const a = age - (prev && prev.text ? 0.1 : 0);
+    if (a > 0) drawCaption(cur, a, clamp01(a / 0.16), (1 - easeOut(a / 0.35)) * -14, anchorY);
+  }
+}
+
+function footer(alpha) {
+  if (!L.footer || alpha <= 0) return;
+  const size = L.font * 0.6;
+  ctx.save();
+  ctx.globalAlpha = alpha * 0.92;
+  ctx.font = `600 ${size}px ${FONT}`;
+  const text = 'GitPad for VS Code';
+  const tw = ctx.measureText(text).width;
+  const ls = size * 1.4;
+  const total = ls + size * 0.5 + tw;
+  const y = L.h - (L.h > L.w ? 150 : 60);
+  ctx.drawImage(logo, L.w / 2 - total / 2, y - ls / 2, ls, ls);
+  ctx.fillStyle = '#e6edf3';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, L.w / 2 - total / 2 + ls + size * 0.5, y);
+  ctx.restore();
+}
+
+function endCard(p) {
+  const unit = Math.min(L.w, L.h) / 1080;
+  ctx.save();
+  ctx.fillStyle = `rgba(8,9,13,${0.78 * easeOut(p / 0.4)})`;
+  ctx.fillRect(0, 0, L.w, L.h);
+  const cx = L.w / 2;
+  const cy = L.h / 2 - 40 * unit;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const step = (start, dur = 0.45) => clamp01((p - start) / dur);
+
+  const lp = step(0.08, 0.55);
+  if (lp > 0) {
+    const s = 190 * unit * (0.4 + 0.6 * easeOutBack(lp));
+    ctx.save();
+    ctx.globalAlpha = clamp01(lp * 2);
+    ctx.translate(cx, cy - 210 * unit);
+    ctx.rotate((1 - easeOut(lp)) * -0.5);
+    ctx.drawImage(logo, -s / 2, -s / 2, s, s);
+    ctx.restore();
+  }
+  const rise = (start, y, draw) => {
+    const k = step(start);
+    if (k <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = easeOut(k);
+    ctx.translate(0, (1 - easeOut(k)) * 26 * unit);
+    draw(y);
+    ctx.restore();
+  };
+  rise(0.22, cy - 40 * unit, (y) => {
+    ctx.font = `800 ${130 * unit}px ${FONT}`;
+    ctx.fillStyle = '#fff';
+    ctx.fillText('GitPad', cx, y);
+  });
+  rise(0.36, cy + 62 * unit, (y) => {
+    ctx.font = `500 ${40 * unit}px ${FONT}`;
+    ctx.fillStyle = '#c9d1d9';
+    const lines = L.w < 1200 ? ['Notes inside VS Code,', 'synced through your own Git.'] : ['Notes inside VS Code, synced through your own Git.'];
+    lines.forEach((t, i) => ctx.fillText(t, cx, y + i * 52 * unit));
+  });
+  const chipsY = cy + (L.w < 1200 ? 210 : 165) * unit;
+  rise(0.52, chipsY, (y) => {
+    ctx.font = `600 ${32 * unit}px ${FONT}`;
+    const chips = [
+      { t: 'Free & open source', fill: 'rgba(255,255,255,0.08)', stroke: 'rgba(255,255,255,0.22)', color: '#e6edf3' },
+      { t: 'Search “GitPad” in Extensions', fill: ORANGE, stroke: ORANGE, color: '#fff' },
+    ];
+    const pad = 30 * unit, gap = 22 * unit, h = 66 * unit;
+    const widths = chips.map((c) => ctx.measureText(c.t).width + pad * 2);
+    const stacked = widths.reduce((a, b) => a + b) + gap > L.w * 0.9;
+    let x = cx - (stacked ? 0 : (widths[0] + widths[1] + gap) / 2);
+    chips.forEach((c, i) => {
+      const w = widths[i];
+      const left = stacked ? cx - w / 2 : x;
+      const top = stacked ? y + i * (h + gap) - h / 2 : y - h / 2;
+      ctx.fillStyle = c.fill;
+      roundRect(left, top, w, h, h / 2);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = c.stroke;
+      ctx.stroke();
+      ctx.fillStyle = c.color;
+      ctx.fillText(c.t, left + w / 2, top + h / 2 + 1);
+      x += w + gap;
+    });
+  });
+  rise(0.7, L.h - (L.h > L.w ? 260 : 90) * unit, (y) => {
+    ctx.font = `500 ${28 * unit}px ${FONT}`;
+    ctx.fillStyle = '#8b949e';
+    ctx.fillText(`github.com/${owner}/GitPad`, cx, y);
+  });
+  ctx.restore();
+}
+
+window.draw = async (state, ahead) => {
+  for (const src of ahead) load(src);
+  const img = await load(state.src);
+  trimCache();
+  const { T, cam } = state;
+  const p = T - endAt;
+  background(T);
+  windowLayer(img, cam, p > 0 ? Math.min(16, p * 50) : 0);
+  if (p > 0) endCard(p);
+  else {
+    captionsLayer(T, cam);
+    footer(1);
+  }
+  // Fade from black for the first few frames, so the opening isn't a hard pop.
+  if (T < 0.12) {
+    ctx.fillStyle = `rgba(0,0,0,${1 - T / 0.12})`;
+    ctx.fillRect(0, 0, L.w, L.h);
+  }
+  return canvas.toDataURL('image/jpeg', 0.93).split(',')[1];
+};
+</script>

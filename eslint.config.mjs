@@ -15,7 +15,7 @@ export default tseslint.config(
     // integration harness. It appears only after `npm run test:integration`
     // has run once, so forgetting it here fails long after the config looked
     // fine.
-    ignores: ['dist/**', 'out/**', 'node_modules/**', '.vscode-test/**', 'scripts/demo/**'],
+    ignores: ['dist/**', 'out/**', 'node_modules/**', '.vscode-test/**', 'scripts/demo/**', 'scripts/promo/**'],
   },
 
   js.configs.recommended,

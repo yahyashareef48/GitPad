@@ -59,6 +59,20 @@ as they're answered.
 
 ## Log
 
+### 2026-12-10 — Promo video, and two full-text search bugs it found
+**Commits:** the commit carrying this entry. Branch `marketing/full-demo`.
+
+- **Full-text search hid every hit whose title didn't contain the query** — exactly the hits only
+  full-text search can find. VS Code's Quick Pick filters items by label unless they set
+  `alwaysShow`. Searching "tram" found nothing although a note says "Book the tram tour".
+- **Text typed while the index built was ignored** until the next keystroke.
+- **Promo pipeline** in `scripts/promo/`: records the real extension against real GitHub, then
+  composes 16:9, 1:1 and 9:16 cuts with a follow camera, captions and a synthesized score. The
+  research behind it is in [marketing/promo-video.md](marketing/promo-video.md).
+
+**What let the search bug hide:** no test drives the Quick Pick, and every manual check searched
+for a word that was also in a title.
+
 ### 2026-12-05 — M5–M7: git sync, built and recorded end to end
 **Commits:** `a1bab48`, `bcc3001`, and the commit carrying this entry. Branch `feat/phase2-sync`.
 **Milestones:** M5, M6, M7
