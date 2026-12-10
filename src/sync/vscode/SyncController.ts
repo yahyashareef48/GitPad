@@ -41,7 +41,12 @@ export class SyncController implements vscode.Disposable {
     private readonly logger: OutputChannelLogger,
     private readonly onStatus: (status: SyncStatusDto) => void,
   ) {
-    this.engine = new SyncEngine(root, { log: (message) => logger.info(`[sync] ${message}`) });
+    // Hostnames like DESKTOP-8F3K2QX make poor names in conflict copies.
+    const device = this.setting('deviceName', '').trim();
+    this.engine = new SyncEngine(root, {
+      device: device === '' ? undefined : device,
+      log: (message) => logger.info(`[sync] ${message}`),
+    });
     this.queue = new SyncQueue(
       () => this.runOnce(),
       (event) => {

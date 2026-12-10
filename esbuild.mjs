@@ -89,6 +89,7 @@ const integrationTestConfig = {
     'test/integration/vaultRestore.test.ts',
     'test/integration/padDocument.test.ts',
     'test/integration/trash.test.ts',
+    'test/integration/watchNoteFile.test.ts',
   ],
   outdir: 'dist/test',
   platform: 'node',

@@ -23,6 +23,7 @@ import type { VaultController } from '../vault/VaultController';
 import { findLinkingNotes, offerLinkUpdate } from '../vault/updateLinksOnRename';
 import { renderWebviewHtml } from '../webview/WebviewHost';
 import type { AutoSave } from './AutoSave';
+import { watchNoteFile } from './watchNoteFile';
 import { PadDocument } from './PadDocument';
 
 /*
@@ -96,7 +97,7 @@ export class PadEditorProvider implements vscode.CustomEditorProvider<PadDocumen
    * editing a stale copy and overwrite the incoming change on next save.
    */
   private watch(document: PadDocument): void {
-    const watcher = vscode.workspace.createFileSystemWatcher(document.uri.fsPath);
+    const watcher = watchNoteFile(document.uri);
 
     const onChanged = () => {
       void this.reload(document);

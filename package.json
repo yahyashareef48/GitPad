@@ -189,6 +189,11 @@
           "minimum": 1000,
           "markdownDescription": "How long to wait after the last change before syncing, in milliseconds."
         },
+        "gitpad.sync.deviceName": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "This device's name in sync commits and conflict copies, e.g. `Note (conflict from Laptop, 2026-12-10).pad`. Empty uses the computer's name."
+        },
         "gitpad.sync.pollIntervalMs": {
           "type": "number",
           "default": 300000,
