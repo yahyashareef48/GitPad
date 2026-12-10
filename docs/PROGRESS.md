@@ -59,6 +59,27 @@ as they're answered.
 
 ## Log
 
+### 2026-12-10 — Instagram Reel draft, and three sync bugs it found
+**Branch:** `marketing/instagram-reel`, merged to `master` with Phase 2.
+
+Recording two real devices syncing one repository found bugs no single-device test could:
+
+1. *An open note never showed a pulled edit.* The note's watcher was a string glob, which only
+   filters events from watchers VS Code runs for workspace folders; a vault usually isn't one. Now a
+   `RelativePattern`. `test/integration/watchNoteFile.test.ts` fails on the old code.
+2. *An edit saved during a sync waited for the next poll.* The vault watcher ignored all changes
+   while syncing, to skip the sync's own writes. Now only `.git/` is ignored; a sync that pulls files
+   costs one follow-up no-op sync.
+3. *Simultaneous pushes paused sync.* GitHub's `[remote rejected] (cannot lock ref ...)` wasn't
+   recognised as a push race. Now it is, with a test.
+
+Also: `gitpad.sync.deviceName`, debug-level logging of each sync start and no-op, and every video
+so far under `docs/marketing/videos/`.
+
+**Still open:** a clone made with `core.autocrlf=true` and then connected by hand makes the first
+sync rewrite every line (GitPad's own connect is unaffected). Reloading a pulled note re-saves it,
+producing one extra `updated:` commit per pull.
+
 ### 2026-12-10 — Promo video, and two full-text search bugs it found
 **Commits:** the commit carrying this entry. Branch `marketing/full-demo`.
 

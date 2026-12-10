@@ -18,6 +18,16 @@ Phase 2: optional Git sync.
 - Status bar item with a sync menu, and a sidebar footer with sync state, Sync now, Reload and a list
   of notes that have two versions.
 - Sync is off by default. While it's off, GitPad runs no git commands.
+- `gitpad.sync.deviceName` names this device in sync commits and conflict copies (default: the
+  computer's name).
+
+Fixed:
+
+- An open note now updates when sync pulls another device's edit into it.
+- An edit saved while a sync was running no longer waits for the next poll to sync.
+- Two devices pushing in the same instant now retry instead of pausing sync.
+- Full-text search (Ctrl+Alt+F) showed only notes whose title matched; it now shows every note that
+  contains the text.
 
 ## [0.1.1] — 2026-08-02
 
