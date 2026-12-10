@@ -207,8 +207,13 @@ function captionsLayer(T, cam) {
   }
 }
 
-function footer(alpha) {
-  if (!L.footer || alpha <= 0) return;
+function footer(cam) {
+  if (!L.footer) return;
+  // Only where the window leaves room for it; never over the content.
+  const winBottom = (win.y + win.h - cam.cy) * cam.z + L.h / 2;
+  const y = L.h - (L.h > L.w ? 150 : 60);
+  const alpha = clamp01((y - L.font * 0.6 - winBottom) / 30);
+  if (alpha <= 0) return;
   const size = L.font * 0.6;
   ctx.save();
   ctx.globalAlpha = alpha * 0.92;
@@ -217,7 +222,6 @@ function footer(alpha) {
   const tw = ctx.measureText(text).width;
   const ls = size * 1.4;
   const total = ls + size * 0.5 + tw;
-  const y = L.h - (L.h > L.w ? 150 : 60);
   ctx.drawImage(logo, L.w / 2 - total / 2, y - ls / 2, ls, ls);
   ctx.fillStyle = '#e6edf3';
   ctx.textBaseline = 'middle';
@@ -311,7 +315,7 @@ window.draw = async (state, ahead) => {
   if (p > 0) endCard(p);
   else {
     captionsLayer(T, cam);
-    footer(1);
+    footer(cam);
   }
   // Fade from black for the first few frames, so the opening isn't a hard pop.
   if (T < 0.12) {

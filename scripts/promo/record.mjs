@@ -277,8 +277,8 @@ try {
   await d.wait(1200);
   // Open the other device's version: both edits, side by side in the tree.
   await d.click(toast('edited on two devices').locator('.monaco-button', { hasText: 'Open Other Version' }));
-  await webviewFrame(page, '.ProseMirror p:has-text("Saturday instead")');
   await d.focus({ x: 0, y: 40, width: 1280, height: 420 }, { zoom: 1.5 });
+  await webviewFrame(page, '.ProseMirror p:has-text("Saturday instead")');
   await d.wait(2000);
 
   }

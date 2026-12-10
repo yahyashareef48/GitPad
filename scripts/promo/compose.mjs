@@ -75,14 +75,17 @@ const snap = (T, step = BEAT / 2) => anchor + Math.round((T - anchor) / step) * 
 
 const out = ev.map((e) => ({ ...e, T: toOut(e.t) }));
 const captions = out.filter((e) => e.type === 'caption').map((e) => ({ ...e, T: e.T < anchor ? e.T : snap(e.T) }));
-const focuses = out.filter((e) => e.type === 'focus').map((e) => ({ ...e, T: e.T < anchor ? e.T : snap(e.T) }));
+const sceneAt = (t) => ev.filter((e) => e.type === 'scene' && e.t <= t).at(-1)?.name;
+const focuses = out.filter((e) => e.type === 'focus').map((e) => ({ ...e, scene: sceneAt(e.t), T: e.T < anchor ? e.T : snap(e.T) }));
 
 // ---- 3. layouts and camera ---------------------------------------------------------
 const [VW, VH] = take.viewport;
 const LAYOUTS = {
   landscape: { w: 1920, h: 1080, win: { x: 170, y: 150, w: 1580 }, font: 46, maxZoom: 2.0, top: 150 },
   square: { w: 1080, h: 1080, win: { x: 40, y: 300, w: 1000 }, font: 50, maxZoom: 2.3, top: 300, footer: true },
-  vertical: { w: 1080, h: 1920, win: { x: 20, y: 620, w: 1040 }, font: 58, maxZoom: 2.6, top: 620, footer: true },
+  // A whole VS Code window is too small to read on a phone: the vertical cut
+  // never shows less than ~60% of it, except for the reveal and the end card.
+  vertical: { w: 1080, h: 1920, win: { x: 20, y: 620, w: 1040 }, font: 58, maxZoom: 2.6, minZoom: 1.6, fullZoom: 1.55, top: 620, footer: true },
 };
 
 function planCamera(L) {
@@ -90,7 +93,10 @@ function planCamera(L) {
   const s = win.w / VW;
   const full = { cx: L.w / 2, cy: L.h / 2, z: 1 };
   const target = (f) => {
-    if (!f.box) return full;
+    if (!f.box) {
+      if (!L.fullZoom || f.scene === 'reveal' || f.scene === 'end') return full;
+      return { cx: win.x + win.w * 0.55, cy: win.y + win.h / 2, z: L.fullZoom };
+    }
     const pad = f.pad ?? 40;
     const bx = win.x + (f.box.x - pad) * s;
     const by = win.y + (f.box.y - pad) * s;
@@ -99,7 +105,7 @@ function planCamera(L) {
     // Leave room for the caption band at the top of the frame.
     const usableH = L.h - L.font * 3.2;
     let z = Math.min(f.zoom ?? 2, L.maxZoom, L.w / bw, usableH / bh);
-    z = Math.max(1, z);
+    z = Math.max(L.minZoom ?? 1, z);
     let cx = bx + bw / 2;
     let cy = by + bh / 2 - (L.font * 1.6) / z;
     // Keep the view on the window (a sliver of background at most).
