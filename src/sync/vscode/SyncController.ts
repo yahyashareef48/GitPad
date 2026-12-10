@@ -95,12 +95,18 @@ export class SyncController implements vscode.Disposable {
    * Its own watcher rather than the vault controller's event, because that one
    * also fires for `.git/` -- and every sync writes `.git/`, which would make
    * each sync schedule the next one, forever.
+   *
+   * Changes during a sync are NOT ignored. An edit saved while a sync runs is
+   * real work the sync may already have committed past; dropping its event left
+   * it unsynced until the next poll, minutes later. The cost is one follow-up
+   * sync after a sync that pulled files -- that one writes only `.git/`, so it
+   * ends there.
    */
   private watchVault(): vscode.Disposable {
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.root), '**/*'));
     const onChange = (uri: vscode.Uri) => {
       const relative = path.relative(this.root, uri.fsPath).split(path.sep);
-      if (relative[0] === '.git' || this.status.state === 'syncing' || !this.auto) {
+      if (relative[0] === '.git' || !this.auto) {
         return;
       }
       this.queue.poke();

@@ -29,7 +29,7 @@ function findCode() {
 
 export const CODE = findCode();
 
-export async function launch({ dir, vault, extraEnv = {}, name = 'vscode', settings = {}, extraArgs = [], size = [1536, 864] }) {
+export async function launch({ dir, vault, extraEnv = {}, name = 'vscode', settings = {}, extraArgs = [], size = [1536, 864], position }) {
   const userData = path.join(dir, `${name}-user`);
   await fsp.mkdir(path.join(userData, 'User'), { recursive: true });
   const settingsFile = path.join(userData, 'User', 'settings.json');
@@ -66,11 +66,12 @@ export async function launch({ dir, vault, extraEnv = {}, name = 'vscode', setti
   });
   const page = await app.firstWindow();
   await page.waitForSelector('.monaco-workbench', { timeout: 60_000 });
-  await app.evaluate(({ BrowserWindow }, size) => {
+  await app.evaluate(({ BrowserWindow }, { size, position }) => {
     const win = BrowserWindow.getAllWindows()[0];
     win.setContentSize(size[0], size[1]);
-    win.center();
-  }, size);
+    if (position) win.setPosition(position[0], position[1]);
+    else win.center();
+  }, { size, position });
   return { app, page };
 }
 

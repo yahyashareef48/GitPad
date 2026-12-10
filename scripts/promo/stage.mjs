@@ -48,10 +48,13 @@ export async function installStage(page) {
   }, { css: STAGE_CSS, d: CURSOR_PATH });
 }
 
-export function makeDirector(page) {
-  const events = [];
+/**
+ * `events` lets several windows log into one timeline; `win` tags every event
+ * with the window it happened in.
+ */
+export function makeDirector(page, { events = [], win } = {}) {
   const now = () => Date.now() / 1000;
-  const mark = (type, extra = {}) => events.push({ t: now(), type, ...extra });
+  const mark = (type, extra = {}) => events.push({ t: now(), type, ...(win ? { win } : {}), ...extra });
   const wait = (ms) => page.waitForTimeout(ms);
 
   async function cursorPos() {
