@@ -127,6 +127,11 @@ const para = (w, text) => w.editor.locator('.ProseMirror p', { hasText: text }).
 const toast = (w, text) => w.page.locator(`.notifications-toasts .notification-toast:has-text("${text}")`).first();
 const quickRow = (w, text) => w.page.locator(`.quick-input-widget .monaco-list-row:has-text("${text}")`).first();
 const footer = async (w) => (await w.sidebar.textContent('.sync-footer').catch(() => '')).trim();
+/** Committed and pushed: nothing local that the remote doesn't have. */
+const gitClean = async (vault) => {
+  const status = execFileSync('git', ['-C', vault, 'status', '--porcelain', '--branch']).toString();
+  return !/ahead|\n [MADR?]|\n[MADR?]/.test(status) && status.split('\n').filter(Boolean).length === 1;
+};
 const noteText = async (w) => (await w.editor.locator('.ProseMirror').textContent()).trim();
 async function until(predicate, label, timeout = 120_000) {
   const end = Date.now() + timeout;
@@ -142,8 +147,19 @@ async function linesBox(w, from, to) {
   const b = await para(w, to).boundingBox();
   return { x: a.x, y: a.y, width: Math.max(a.width, b.width), height: b.y + b.height - a.y };
 }
+/**
+ * "GitPad: Sync Now" from the command palette, inside a cut so the palette
+ * never shows. Waiting for the 30 s poll works too, but makes takes long and
+ * flaky; this is the same sync a user starts from the footer.
+ */
+async function syncNow(w) {
+  top.d.mark('cut-start');
+  await command(w.page, 'GitPad: Sync Now');
+  await w.page.waitForTimeout(400);
+  top.d.mark('cut-end');
+}
 async function sidebarShown(w, shown) {
-  await command(w.page, shown ? 'View: Open Primary Side Bar' : 'View: Close Primary Side Bar');
+  await command(w.page, shown ? 'View: Show GitPad' : 'View: Close Primary Side Bar');
   await w.page.waitForTimeout(500);
   // Reopening the side bar recreates its webview: the old frame is gone.
   if (shown) w.sidebar = await webviewFrame(w.page, '.tree');
@@ -229,6 +245,10 @@ try {
   await top.d.key('Enter');
   await top.d.type('Pack a rain jacket.', { min: 35, max: 65 });
   top.d.pace(30);
+  await top.d.wait(1500); // let the edit reach disk before asking git
+  await until(async () => /Synced just now/.test(await footer(top).catch(() => '')) || (await gitClean(laptopVault)), 'Laptop pushed');
+  await syncNow(bottom);
+  top.d.pace(30);
   await until(async () => (await noteText(bottom)).includes('Pack a rain jacket'), 'line reaches the Desktop');
   top.d.pace(1);
   bottom.d.mark('arrive');
@@ -291,7 +311,9 @@ try {
   await top.d.hideCursor(false);
   await bottom.d.hideCursor(true);
   // Let the Desktop catch up with the conflict before the next scene.
-  await until(async () => (await bottom.sidebar.textContent('body')).includes('conflict from'), 'Desktop has the copy');
+  await until(async () => gitClean(laptopVault), 'Laptop pushed the merge');
+  await syncNow(bottom);
+  await until(async () => (await fsp.readdir(desktopVault)).some((f) => f.includes('conflict from')), 'Desktop has the copy');
   const offTop = await linesBox(top, 'Pack a rain', 'Book the tram');
   await top.d.focus({ x: 0, y: offTop.y - 20, width: 540, height: 540 - offTop.y + 20 }, { pad: 0 });
   await bottom.d.focus(await linesBox(bottom, 'Pack a rain', 'Book the tram'), { pad: 24 });
@@ -313,6 +335,8 @@ try {
   top.d.mark('online');
   top.d.pace(30);
   await until(async () => /Synced/.test(await footer(top)), 'back online');
+  await syncNow(bottom);
+  top.d.pace(30);
   await until(async () => (await noteText(bottom)).includes('Buy a tram card'), 'offline line reaches the Desktop');
   top.d.pace(1);
   bottom.d.mark('arrive');

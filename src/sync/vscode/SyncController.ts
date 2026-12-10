@@ -155,6 +155,7 @@ export class SyncController implements vscode.Disposable {
   // ---- running -------------------------------------------------------------
 
   private async runOnce(): Promise<SyncResult> {
+    this.logger.debug('[sync] started');
     const options = this.nextRunOptions;
     this.nextRunOptions = {};
 
@@ -197,7 +198,9 @@ export class SyncController implements vscode.Disposable {
 
     if (result.status === 'ok') {
       const changed = result.committed || result.pushed || result.received.length > 0 || result.conflictCopies.length > 0;
-      if (changed) {
+      if (!changed) {
+        this.logger.debug('[sync] up to date');
+      } else {
         this.logger.info(
           `[sync] committed=${result.committed} pushed=${result.pushed} received=${result.received.length} conflictCopies=${result.conflictCopies.length}`,
         );
