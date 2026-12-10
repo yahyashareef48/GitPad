@@ -133,7 +133,8 @@ const RULES: readonly Rule[] = [
       ),
   },
   {
-    pattern: /\[rejected\].*(fetch first|non-fast-forward)|Updates were rejected because the remote contains work|failed to push some refs.*fetch first/is,
+    // "cannot lock ref ... but expected" is GitHub's answer when two pushes land in the same instant.
+    pattern: /\[rejected\].*(fetch first|non-fast-forward)|Updates were rejected because the remote contains work|failed to push some refs.*fetch first|\[remote rejected\].*cannot lock ref/is,
     build: (d) => problem('push-race', 'Another device pushed at the same moment. Retrying.', undefined, d),
   },
   {

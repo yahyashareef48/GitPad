@@ -24,6 +24,8 @@ describe('classifyGitOutput (catalogue A/F)', () => {
     ['remote: error: GH006: Protected branch update failed', 'protected-branch', false],
     ['remote: error: GH001: Large files detected.', 'too-large', false],
     ['! [rejected]        HEAD -> main (fetch first)', 'push-race', true],
+    // GitHub's answer when two pushes land in the same instant.
+    ["!\tHEAD:refs/heads/main\t[remote rejected] (cannot lock ref 'refs/heads/main': is at cb24c3b but expected b8a3ae7)", 'push-race', true],
     ['error: Your local changes to the following files would be overwritten by merge:', 'busy', true],
     ['The requested URL returned error: 503', 'server-error', true],
     ['*** Please tell me who you are.', 'identity', false],

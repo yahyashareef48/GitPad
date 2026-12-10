@@ -145,6 +145,8 @@ async function linesBox(w, from, to) {
 async function sidebarShown(w, shown) {
   await command(w.page, shown ? 'View: Open Primary Side Bar' : 'View: Close Primary Side Bar');
   await w.page.waitForTimeout(500);
+  // Reopening the side bar recreates its webview: the old frame is gone.
+  if (shown) w.sidebar = await webviewFrame(w.page, '.tree');
 }
 
 // ---- go ---------------------------------------------------------------------------
