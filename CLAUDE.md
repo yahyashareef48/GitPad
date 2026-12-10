@@ -14,8 +14,9 @@ drifted instruction file confidently tells you the wrong thing. Link to the plan
 
 ## Current state
 
-**Phase 1 shipped; Phase 2 (git sync) built on `feat/phase2-sync`.** See docs/PROGRESS.md for
-what is done and what is still open, and docs/PHASE2_PLAN.md for the sync case catalogue.
+**Phase 1 shipped; Phase 2 (git sync) merged to `master` as 0.2.0, not yet published.** See
+docs/PROGRESS.md for what is done and what is still open, and docs/PHASE2_PLAN.md for the sync case
+catalogue. Promo videos and the scripts that make them: docs/marketing/videos/README.md.
 
 ```bash
 npm run compile          # esbuild: extension + webview + integration tests
